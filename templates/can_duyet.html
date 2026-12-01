@@ -48,17 +48,39 @@
 
 {% elif tab == 'viec' %}
   {% if ds.viec %}
-  <div class="goi-y" style="margin:0 0 8px">Nhân viên đã nộp đối chứng kết quả — bấm vào từng việc để xem ảnh/tệp và chấm sao.</div>
+  <form class="the cd-nhanh" id="form-danh-gia-nhanh" method="post" action="{{ url_for('tasks.danh_gia_nhieu') }}" data-dgn>
+    <input type="hidden" name="tiep" value="{{ url_for('menu.can_duyet', tab='viec') }}">
+    <div class="cd-nhanh-dau">{{ bi('sparkles', 'ic--sm') }} <b>Đánh giá nhanh</b> — chấm cùng số sao cho nhiều việc</div>
+    <div class="cd-sao" role="radiogroup" aria-label="Số sao">
+      {% for i in range(1, 6) %}
+      <label><input type="radio" name="so_sao" value="{{ i }}" {{ 'checked' if i == 3 }} data-nhan="{{ MucSao.nhan(i) }}"><span>{{ i }}★</span></label>
+      {% endfor %}
+    </div>
+    <div class="goi-y cd-sao-nhan" data-dgn-nhan>{{ MucSao.nhan(3) }}</div>
+    <div class="cd-pham-vi">
+      <label><input type="radio" name="tat_ca" value="0" checked> Các việc đã tick bên dưới (<b data-dgn-dem>0</b>)</label>
+      <label><input type="radio" name="tat_ca" value="1"> Tất cả <b>{{ ds.viec|length }}</b> việc đang chờ</label>
+    </div>
+    <input type="text" name="ghi_chu" maxlength="300" placeholder="Nhận xét chung (không bắt buộc)">
+    <button class="nut nut--vang nut--rong" type="submit" data-dgn-nut>{{ bi('check') }} Chấm sao & duyệt</button>
+  </form>
+
+  <div class="cd-chon-dong">
+    <label><input type="checkbox" data-dgn-tat-ca> Tick tất cả việc đang hiện</label>
+  </div>
   <div class="the the--khong-dem cd-ds">
     {% for v in ds.viec[:GIOI_HAN] %}
-    <a class="cd-dong" href="{{ url_for('tasks.chi_tiet', viec_id=v.id) }}">
-      {{ avatar(v.nguoi_nhan, cls="don-avatar") }}
-      <span class="cd-dong-ten">
-        <b><span class="ma-viec">[{{ v.ma }}]</span> {{ v.tieu_de }}</b>
-        <small>{{ v.nguoi_nhan.ho_ten }}{% if v.gui_doi_chung_luc %} · nộp {{ v.gui_doi_chung_luc.strftime('%H:%M %d/%m') }}{% endif %}</small>
-      </span>
-      <span class="nut nut--xanh nut--nho cd-dong-nut">Đánh giá</span>
-    </a>
+    <div class="cd-dong cd-dong--chk">
+      <label class="cd-chk"><input type="checkbox" name="viec_id" value="{{ v.id }}" form="form-danh-gia-nhanh" data-dgn-o></label>
+      <a class="cd-dong-lk" href="{{ url_for('tasks.chi_tiet', viec_id=v.id) }}">
+        {{ avatar(v.nguoi_nhan, cls="don-avatar") }}
+        <span class="cd-dong-ten">
+          <b><span class="cd-ma">[{{ v.ma }}]</span> {{ v.tieu_de }}</b>
+          <small>{{ v.nguoi_nhan.ho_ten }}{% if v.gui_doi_chung_luc %} · nộp {{ v.gui_doi_chung_luc.strftime('%H:%M %d/%m') }}{% endif %}</small>
+        </span>
+        <span class="nut nut--xanh nut--nho">Đánh giá</span>
+      </a>
+    </div>
     {% endfor %}
   </div>
   {% if ds.viec|length > GIOI_HAN %}
@@ -106,6 +128,29 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+(function () {
+  var f = document.querySelector('[data-dgn]'); if (!f) return;
+  var o = document.querySelectorAll('[data-dgn-o]'), dem = f.querySelector('[data-dgn-dem]'),
+      nhan = f.querySelector('[data-dgn-nhan]'), tatCa = document.querySelector('[data-dgn-tat-ca]');
+  function capNhat() {
+    var n = 0; o.forEach(function (x) { n += x.checked; });
+    dem.textContent = n;
+    if (n && f.querySelector('[name=tat_ca][value="1"]').checked) f.querySelector('[name=tat_ca][value="0"]').checked = true;
+  }
+  o.forEach(function (x) { x.addEventListener('change', capNhat); });
+  if (tatCa) tatCa.addEventListener('change', function () { o.forEach(function (x) { x.checked = tatCa.checked; }); capNhat(); });
+  f.querySelectorAll('[name=so_sao]').forEach(function (r) {
+    r.addEventListener('change', function () { nhan.textContent = r.dataset.nhan; });
+  });
+  f.addEventListener('submit', function (e) {
+    var sao = f.querySelector('[name=so_sao]:checked'), tc = f.querySelector('[name=tat_ca]:checked').value === '1';
+    var n = tc ? {{ ds.viec|length }} : +dem.textContent;
+    if (!n) { e.preventDefault(); alert('Tick ít nhất 1 việc, hoặc chọn "Tất cả việc đang chờ".'); return; }
+    if (!confirm('Chấm ' + sao.value + '★ (' + sao.dataset.nhan + ') và duyệt ' + n + ' công việc?\nNhân viên sẽ nhận tin Zalo, điểm KPI được tính theo số sao này.')) e.preventDefault();
+  });
+})();
+</script>
 <script>
 document.querySelectorAll('[data-hoi-ly-do]').forEach(function (nut) {
   nut.addEventListener('click', function (e) {

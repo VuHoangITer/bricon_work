@@ -12,7 +12,7 @@ import dich_vu_ai
 import services
 from extensions import db
 from models import (BuoiNghi, AnhDanhGia, AnhSanPhamAI, AnhYeuCau, ChucVu, CongViec, DanhGia, DinhKem,
-                    DoUuTien, GhiChuNop, LoaiDinhKem, NgayNghiLe, NguoiDung, TrangThai, VaiTro,
+                    DoUuTien, GhiChuNop, LoaiDinhKem, MucSao, NgayNghiLe, NguoiDung, TrangThai, VaiTro,
                     XinNghi, gio_vn_hien_tai, ngay_vn_hien_tai)
 
 bp = Blueprint("tasks", __name__)
@@ -876,6 +876,51 @@ def xoa_viec(viec_id):
     db.session.commit()
     flash(f"Đã xoá vĩnh viễn công việc {ma} — {ten}.", "success")
     return redirect(url_for("tasks.danh_sach"))
+
+
+@bp.route("/viec/danh-gia-nhieu", methods=["POST"])
+@login_required
+def danh_gia_nhieu():
+    """Đánh giá nhanh: chấm cùng 1 mức sao (Đạt) cho nhiều việc đang chờ
+    duyệt — các việc đã tick, hoặc tất cả việc đang chờ current_user duyệt
+    (tat_ca=1). Mỗi nhân viên nhận 1 tin Zalo gom các việc của họ."""
+    from views.menu import danh_sach_can_duyet
+    so_sao = request.form.get("so_sao", type=int)
+    ghi_chu = (request.form.get("ghi_chu") or "").strip()
+    tiep = request.form.get("tiep") or ""
+    ve = redirect(tiep if tiep.startswith("/") else url_for("menu.can_duyet", tab="viec"))
+    if not so_sao or not 1 <= so_sao <= 5:
+        flash("Chọn số sao từ 1 đến 5.", "error")
+        return ve
+    if request.form.get("tat_ca") == "1":
+        ds = danh_sach_can_duyet()["viec"]
+    else:
+        ids = {int(x) for x in request.form.getlist("viec_id") if x.isdigit()}
+        ds = CongViec.query.filter(CongViec.id.in_(ids or [-1])).all()
+    ds = [v for v in ds if v.trang_thai == TrangThai.CHO_DUYET and current_user.duoc_duyet_viec(v)]
+    if not ds:
+        flash("Chưa chọn việc nào đang chờ duyệt.", "error")
+        return ve
+    bay_gio = gio_vn_hien_tai()
+    theo_nguoi: dict[int, list] = {}
+    for v in ds:
+        db.session.add(DanhGia(cong_viec_id=v.id, nguoi_danh_gia_id=current_user.id, lan_gui=v.lan_gui,
+                               ket_qua="dat", so_sao=so_sao, ghi_chu=ghi_chu or None))
+        v.trang_thai, v.hoan_thanh_luc, v.so_sao_cuoi = TrangThai.HOAN_THANH, bay_gio, so_sao
+        theo_nguoi.setdefault(v.nguoi_nhan_id, []).append(v)
+    db.session.commit()
+    sao = "★" * so_sao + "☆" * (5 - so_sao)
+    for ds_v in theo_nguoi.values():
+        nv = ds_v[0].nguoi_nhan
+        if nv:
+            services.gui_cho_nhan_vien(
+                nv, f"✅ {current_user.ho_ten} đã duyệt {len(ds_v)} công việc của bạn — {sao} ({MucSao.nhan(so_sao)})"
+                    + (f"\nNhận xét: {ghi_chu}" if ghi_chu else "") + ":\n"
+                    + "\n".join(f"• [{v.ma}] {v.tieu_de}" for v in ds_v[:15])
+                    + (f"\n… và {len(ds_v) - 15} việc khác" if len(ds_v) > 15 else ""))
+    db.session.commit()
+    flash(f"Đã chấm {so_sao}★ cho {len(ds)} công việc và báo Zalo cho {len(theo_nguoi)} nhân viên.", "success")
+    return ve
 
 
 @bp.route("/viec/xu-ly-nhieu", methods=["POST"])
