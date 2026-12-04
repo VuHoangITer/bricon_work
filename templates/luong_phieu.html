@@ -32,7 +32,7 @@
     <div><span>Mã nhân viên</span><b>{{ p.nd.ma_dinh_danh }}</b></div>
     <div><span>Vị trí</span><b>{{ p.ten_vi_tri }}</b></div>
     <div><span>Phòng ban</span><b>{{ p.giai_doan[-1].vt.phong_ban or (p.nd.bo_phan.ten if p.nd.bo_phan else '—') }}</b></div>
-    <div><span>Ngày công thực tế</span><b>{{ p.cong|cong }} / {{ p.cong_chuan }} ngày</b></div>
+    <div><span>Ngày công thực tế</span><b>{{ p.cong|cong }} / {{ p.cong_chuan }} ngày{% if p.so_ngay_le %} <small style="font-weight:400">(gồm {{ p.so_ngay_le }} ngày lễ)</small>{% endif %}</b></div>
     <div><span>Tỉ lệ công</span><b>{{ '%.1f'|format(p.cong / p.cong_chuan * 100 if p.cong_chuan else 0) }}%</b></div>
   </div>
 

@@ -3271,7 +3271,7 @@ def bao_ket_qua_don_tu(don: "DonTu"):
 #   Năng lực         = cộng đủ (không chia công)
 #   Khấu trừ         = khấu trừ cố định của vị trí + tạm ứng + phạt
 #   Thực lĩnh        = Lương CB thực tế + Trách nhiệm + Năng lực − Khấu trừ
-# Công thực tế CHỈ tính ngày có chấm công (nghỉ phép loại nào cũng không
+# Công thực tế = ngày có chấm công + ngày nghỉ lễ công ty (nghỉ phép loại nào cũng không
 # tính công); tăng ca không cộng tiền.
 # Tháng có đổi vị trí (VD 2 tuần thử việc rồi lên chính thức) -> chia giai
 # đoạn theo ngày áp dụng, mỗi giai đoạn tính theo mức lương của nó với số
@@ -3322,6 +3322,24 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
         for g in giai_doan:
             if g["tu"] <= c.ngay < g["_kt"]:
                 g["cong"] += cong
+                break
+
+    # Ngày nghỉ lễ do CÔNG TY cho nghỉ (khai ở Quản trị → Ngày nghỉ, trừ Chủ
+    # nhật vốn đã không nằm trong công chuẩn) được tính 1 công có lương —
+    # khác ngày nhân viên tự xin nghỉ (không tính công). Đi làm ngày lễ thì
+    # đã có công theo chấm công, không cộng thêm. Chưa vào làm thì không tính.
+    from models import NgayNghiLe
+    so_ngay_le = 0
+    for le in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi).all():
+        if le.ngay.weekday() == 6 or le.ngay in ngay_co_cham:
+            continue
+        if nd.ngay_vao_lam and le.ngay < nd.ngay_vao_lam:
+            continue
+        for g in giai_doan:
+            if g["tu"] <= le.ngay < g["_kt"]:
+                g["cong"] += 1
+                g["ngay_le"] = g.get("ngay_le", 0) + 1
+                so_ngay_le += 1
                 break
 
     luong_cb = trach_nhiem = 0
@@ -3384,6 +3402,7 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
     return {
         "nd": nd, "nam": nam, "thg": thg, "dau": dau, "cuoi": cuoi - timedelta(days=1),
         "cong_chuan": qd, "cong": sum(g["cong"] for g in giai_doan), "giai_doan": giai_doan,
+        "so_ngay_le": so_ngay_le,
         "luong_cb": luong_cb, "trach_nhiem": trach_nhiem, "nang_luc": nang_luc, "tong_nang_luc": tong_nl,
         "khau_tru": khau_tru, "tong_khau_tru": tong_kt,
         "tam_ung": sum(x["tien"] for x in khau_tru if x["loai"] == "tam_ung"),
