@@ -152,7 +152,28 @@ def bang_luong():
         thang_truoc=_thang_lech(nam, thg, -1),
         thang_sau=_thang_lech(nam, thg, 1) if (nam, thg) < (hn.year, hn.month) else None,
         so_vi_tri=ViTriLuong.query.count(),
+        cach_tra_le=services.lay_cai_dat("luong_ngay_le", "luong_co_ban"),
     )
+
+
+CACH_TRA_LE = {
+    "luong_co_ban": "Cộng 1 ngày lương cơ bản vào mục Năng lực / thưởng",
+    "cong_day_du": "Tính như 1 ngày đi làm (cả lương cơ bản và trách nhiệm)",
+    "khong": "Không trả lương ngày lễ",
+}
+
+
+@bp.route("/cai-dat-ngay-le", methods=["POST"])
+def cai_dat_ngay_le():
+    """Chọn cách trả lương cho ngày nghỉ lễ của công ty (áp dụng cho mọi
+    phiếu lương, kể cả tháng đã qua khi mở lại vì lương tính trực tiếp)."""
+    cach = request.form.get("cach")
+    if cach not in CACH_TRA_LE:
+        abort(400)
+    services.dat_cai_dat("luong_ngay_le", cach)
+    db.session.commit()
+    flash(f"Lương ngày lễ: {CACH_TRA_LE[cach]}.", "success")
+    return redirect(url_for("luong.bang_luong", thang=request.form.get("thang") or None))
 
 
 @bp.route("/excel")

@@ -17,6 +17,24 @@
 
 {% include "_tab_luong.html" %}
 
+<details class="the luong-cai-dat">
+  <summary>{{ bi('settings', 'ic--sm') }} Cách trả lương ngày nghỉ lễ của công ty
+    <span class="luong-cai-dat-hien">{{ {'luong_co_ban': '1 ngày lương cơ bản', 'cong_day_du': 'Tính như ngày đi làm', 'khong': 'Không trả'}[cach_tra_le] }}</span></summary>
+  <form method="post" action="{{ url_for('luong.cai_dat_ngay_le') }}">
+    <input type="hidden" name="thang" value="{{ thang }}">
+    {% for ma, nhan, vd in [('luong_co_ban', 'Cộng 1 ngày lương cơ bản', 'Dòng riêng ở mục Năng lực / thưởng: "Lương ngày 24/11: 1 ngày lương căn bản" = lương cơ bản ÷ công chuẩn. Không tính trách nhiệm.'),
+                            ('cong_day_du', 'Tính như 1 ngày đi làm', 'Ngày lễ được cộng vào số công: được cả lương cơ bản và lương trách nhiệm của ngày đó.'),
+                            ('khong', 'Không trả', 'Ngày lễ không được tính lương.')] %}
+    <label class="luong-cach {{ 'active' if cach_tra_le == ma }}">
+      <input type="radio" name="cach" value="{{ ma }}" {{ 'checked' if cach_tra_le == ma }}>
+      <span><b>{{ nhan }}</b><small>{{ vd }}</small></span>
+    </label>
+    {% endfor %}
+    <div class="goi-y">Ngày lễ lấy từ Quản trị → Ngày nghỉ (Chủ nhật không tính). Ai đi làm ngày lễ thì tính theo chấm công, không trả thêm. Đổi cách trả thì mọi phiếu lương tính lại ngay.</div>
+    <button class="nut nut--vang nut--nho" type="submit">Lưu cách trả</button>
+  </form>
+</details>
+
 <div class="the luong-thang">
   <a href="{{ url_for('luong.bang_luong', thang=thang_truoc) }}" aria-label="Tháng trước">{{ bi('chevron-left') }}</a>
   <strong>Tháng {{ thg }} / {{ nam }}</strong>

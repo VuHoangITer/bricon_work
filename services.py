@@ -3325,22 +3325,31 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
                 break
 
     # Ngày nghỉ lễ do CÔNG TY cho nghỉ (khai ở Quản trị → Ngày nghỉ, trừ Chủ
-    # nhật vốn đã không nằm trong công chuẩn) được tính 1 công có lương —
-    # khác ngày nhân viên tự xin nghỉ (không tính công). Đi làm ngày lễ thì
-    # đã có công theo chấm công, không cộng thêm. Chưa vào làm thì không tính.
+    # nhật vốn đã không nằm trong công chuẩn) — trả lương theo cài đặt
+    # "luong_ngay_le" (Bảng lương → Cách trả lương ngày lễ):
+    #   luong_co_ban : cộng riêng 1 ngày lương cơ bản vào mục Năng lực/thưởng
+    #                  ("Lương ngày 24/11: 1 ngày lương căn bản") — mặc định
+    #   cong_day_du  : tính như 1 công đi làm (cả cơ bản lẫn trách nhiệm)
+    #   khong        : không trả
+    # Đi làm ngày lễ thì đã có công theo chấm công, không trả thêm. Chưa vào
+    # làm thì không tính. Ngày nhân viên tự xin nghỉ không liên quan.
     from models import NgayNghiLe
-    so_ngay_le = 0
-    for le in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi).all():
-        if le.ngay.weekday() == 6 or le.ngay in ngay_co_cham:
-            continue
-        if nd.ngay_vao_lam and le.ngay < nd.ngay_vao_lam:
-            continue
-        for g in giai_doan:
-            if g["tu"] <= le.ngay < g["_kt"]:
-                g["cong"] += 1
-                g["ngay_le"] = g.get("ngay_le", 0) + 1
-                so_ngay_le += 1
-                break
+    cach_tra_le = lay_cai_dat("luong_ngay_le", "luong_co_ban")
+    so_ngay_le, ngay_le_tra = 0, []   # ngay_le_tra: [(ngày, vị trí lương)] trả kiểu lương cơ bản
+    if cach_tra_le != "khong":
+        for le in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi).order_by(NgayNghiLe.ngay):
+            if le.ngay.weekday() == 6 or le.ngay in ngay_co_cham:
+                continue
+            if nd.ngay_vao_lam and le.ngay < nd.ngay_vao_lam:
+                continue
+            for g in giai_doan:
+                if g["tu"] <= le.ngay < g["_kt"]:
+                    if cach_tra_le == "cong_day_du":
+                        g["cong"] += 1
+                        so_ngay_le += 1
+                    else:
+                        ngay_le_tra.append((le.ngay, g["vt"]))
+                    break
 
     luong_cb = trach_nhiem = 0
     for g in giai_doan:
@@ -3372,6 +3381,9 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
     vt_cuoi = giai_doan[-1]["vt"]  # năng lực + khấu trừ cố định theo vị trí cuối tháng
     nang_luc = [{"noi_dung": x.get("noi_dung") or "Năng lực", "tien": _tien(x), "loai": "nang_luc"}
                 for x in (vt_cuoi.nang_luc or []) if _tien(x)]
+    for ngay_le, vt_le in ngay_le_tra:
+        nang_luc.append({"noi_dung": f"Lương ngày {ngay_le.strftime('%d/%m')}: 1 ngày lương căn bản",
+                         "tien": round(vt_le.luong_co_ban / qd) if qd else 0, "loai": "ngay_le"})
     for kt in (KhenThuong.query.filter(KhenThuong.nguoi_dung_id == nd.id, KhenThuong.ngay >= dau,
                                        KhenThuong.ngay < cuoi).order_by(KhenThuong.ngay).all()):
         nang_luc.append({"noi_dung": f"Thưởng {kt.ngay.strftime('%d/%m')} — {kt.ly_do}", "tien": int(kt.so_tien),
