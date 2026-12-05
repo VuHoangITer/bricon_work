@@ -3454,6 +3454,7 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
     tong_nl = sum(x["tien"] for x in nang_luc)
     tong_kt = sum(x["tien"] for x in khau_tru)
     thu = luong_cb + trach_nhiem + tong_nl
+    ngay_thieu = _ngay_thieu_cong(nd, dau, cuoi, hn, giai_doan, cc_theo_ngay, ngay_le_tra, cach_tra_le, qd)
     return {
         "nd": nd, "nam": nam, "thg": thg, "dau": dau, "cuoi": cuoi - timedelta(days=1),
         "cong_chuan": qd, "cong": sum(g["cong"] for g in giai_doan), "giai_doan": giai_doan,
@@ -3468,7 +3469,67 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
         "ten_vi_tri": " → ".join(g["vt"].ten for g in giai_doan),
         "dang_chay": dau <= hn < cuoi, "hom_nay": hn, "con_lai": con_lai,
         "du_kien": thu - tong_kt + round(them_du_kien),
+        "ngay_thieu": ngay_thieu,
+        "tong_tru_ngay_thieu": sum(x["tru"] - x["tra_lai"] for x in ngay_thieu),
     }
+
+
+def _ngay_thieu_cong(nd, dau, cuoi, hn, giai_doan, cc_theo_ngay, ngay_le_tra, cach_tra_le, qd) -> list[dict]:
+    """Những ngày làm việc (T2–T7) trong tháng bị thiếu công, kèm lý do và
+    số tiền bị trừ, để nhân viên tự đối chiếu phiếu lương. Tháng đang chạy
+    chỉ xét tới hôm qua (hôm nay chưa xong). Tiền trừ = phần công thiếu ×
+    (lương cơ bản + trách nhiệm) / công chuẩn của vị trí áp dụng ngày đó;
+    ngày lễ có lương thì ghi rõ phần được trả lại."""
+    from models import NgayNghiLe, XinNghi
+    if not qd:
+        return []
+    den = min(cuoi, hn)  # không xét hôm nay / tương lai
+    le_theo_ngay = {n.ngay: n for n in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi)}
+    nghi_theo_ngay: dict = {}
+    for x in XinNghi.query.filter(XinNghi.nguoi_dung_id == nd.id, XinNghi.ngay >= dau, XinNghi.ngay < cuoi):
+        nghi_theo_ngay.setdefault(x.ngay, []).append(x)
+    tra_le = {le.ngay: round(vt.luong_co_ban * phan / qd) for le, phan, vt in ngay_le_tra}
+    h_s, m_s = current_app.config["GIO_KET_THUC_SANG"]
+    h_c, m_c = current_app.config["GIO_BAT_DAU_CHIEU"]
+    kq, d = [], dau
+    while d < den:
+        if d.weekday() == 6 or (nd.ngay_vao_lam and d < nd.ngay_vao_lam):
+            d += timedelta(days=1)
+            continue
+        g = next((x for x in giai_doan if x["tu"] <= d < x["_kt"]), None)
+        cc = cc_theo_ngay.get(d)
+        cong = gio_cong_trong_ngay(cc) if cc else 0.0
+        le = le_theo_ngay.get(d)
+        if le and cach_tra_le == "cong_day_du" and le.co_luong:
+            cong = min(1.0, cong + le.so_buoi)  # kiểu "tính như đi làm": ngày lễ đã cộng vào công
+        if cong >= 1 or not g:
+            d += timedelta(days=1)
+            continue
+        ly_do = []
+        if le:
+            ly_do.append(("Nghỉ lễ" if le.buoi == BuoiNghi.CA_NGAY else f"Công ty nghỉ {le.ten_buoi.lower()}")
+                         + f": {le.ten}" + ("" if le.co_luong else " (không lương)"))
+        for x in nghi_theo_ngay.get(d, []):
+            ly_do.append(f"Nghỉ phép {x.ten_buoi.lower()}")
+        if cc and cc.nghi_khong_phep:
+            ly_do.append("Nghỉ không phép")
+        if cc and cc.gio_vao:
+            if cc.gio_vao >= cc.gio_vao.replace(hour=h_s, minute=m_s, second=0, microsecond=0) - timedelta(minutes=PHUT_TOI_THIEU_BUOI):
+                ly_do.append(f"Vào lúc {cc.gio_vao:%H:%M} (không kịp buổi sáng)")
+            if not cc.gio_ra:
+                if not any(x.buoi in (BuoiNghi.CHIEU, BuoiNghi.CA_NGAY) for x in nghi_theo_ngay.get(d, [])) \
+                        and not (le and le.buoi in (BuoiNghi.CHIEU, BuoiNghi.CA_NGAY)):
+                    ly_do.append("Quên chấm ra")
+            elif cc.gio_ra <= cc.gio_vao.replace(hour=h_c, minute=m_c, second=0, microsecond=0) + timedelta(minutes=PHUT_TOI_THIEU_BUOI)                     and not co_nghi_phep_buoi(nd.id, d, BuoiNghi.CHIEU):
+                ly_do.append(f"Về lúc {cc.gio_ra:%H:%M}")
+        if not ly_do:
+            ly_do.append("Không chấm công")
+        don_gia = g["cb_ngay"] + sum(x["ngay"] for x in g["tn"])
+        thieu = 1 - cong
+        kq.append({"ngay": d, "cong": cong, "thieu": thieu, "ly_do": " · ".join(ly_do),
+                   "tru": round(thieu * don_gia), "tra_lai": tra_le.get(d, 0)})
+        d += timedelta(days=1)
+    return kq
 
 
 def so_tien_bang_chu(n) -> str:

@@ -1,0 +1,27 @@
+{# Chi tiết những ngày thiếu công trong tháng — lý do + tiền bị trừ. Cần biến p. #}
+{% set _thu = ['T2','T3','T4','T5','T6','T7','CN'] %}
+<div class="pl-thieu">
+  <div class="pl-thieu-dau">
+    <b>Chi tiết ngày thiếu công</b>
+    {% if p.ngay_thieu %}<span>{{ p.ngay_thieu|length }} ngày · thiếu {{ p.ngay_thieu|sum(attribute='thieu')|cong }} công</span>{% endif %}
+  </div>
+  {% if p.ngay_thieu %}
+  <table class="pl-bang pl-bang--thieu">
+    <thead><tr><th>Ngày</th><th>Lý do</th><th class="so">Công</th><th class="so">Bị trừ</th></tr></thead>
+    <tbody>
+      {% for x in p.ngay_thieu %}
+      <tr>
+        <td class="pl-thieu-ngay">{{ _thu[x.ngay.weekday()] }} {{ x.ngay.strftime('%d/%m') }}</td>
+        <td>{{ x.ly_do }}{% if x.tra_lai %}<small>Đã trả riêng {{ x.tra_lai|tien }} ở mục Năng lực / thưởng</small>{% endif %}</td>
+        <td class="so">{{ x.cong|cong }}/1</td>
+        <td class="so pl-thieu-tien">−{{ x.tru|tien }}{% if x.tra_lai %}<small>+{{ x.tra_lai|tien }}</small>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      <tr class="pl-tong"><td colspan="3">Tổng tiền thiếu do ngày thiếu công</td><td class="so">−{{ p.tong_tru_ngay_thieu|tien }}</td></tr>
+    </tbody>
+  </table>
+  <div class="pl-thieu-chu">Tiền trừ 1 ngày = (lương cơ bản + trách nhiệm) ÷ {{ p.cong_chuan }} công chuẩn. Đây là phần lương không được nhận so với đi làm đủ tháng, đã tính sẵn trong số công ở trên — không trừ thêm lần nữa.</div>
+  {% else %}
+  <div class="pl-thieu-du">{{ bi('check-circle') }} Đi làm đủ công{% if p.dang_chay %} tính đến hôm qua{% endif %}, không có ngày nào bị trừ.</div>
+  {% endif %}
+</div>

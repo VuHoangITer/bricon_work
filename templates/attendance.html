@@ -87,7 +87,8 @@
   {% if xem_nv %}
   <div class="cc-thieu-ra">{{ bi('alert-triangle') }} Tháng này có {{ dem.thieu_ra }} ngày quên chấm công ra (ô viền tím).</div>
   {% else %}
-  <a class="cc-thieu-ra" href="{{ url_for('don_tu.tao', loai='bo_sung_cong') }}">{{ bi('alert-triangle') }} Bạn có {{ dem.thieu_ra }} ngày quên chấm ra (ô viền tím) — bấm để làm đơn Bổ sung công.</a>
+  {% set _o_thieu = o_ngay|selectattr('ra', 'equalto', 'thieu_ra')|list %}
+  <a class="cc-thieu-ra" href="{{ url_for('don_tu.tao', loai='bo_sung_cong', ngay=_o_thieu[-1].ngay.isoformat() if _o_thieu else None) }}">{{ bi('alert-triangle') }} Bạn có {{ dem.thieu_ra }} ngày quên chấm ra (ô viền tím) — bấm để làm đơn Bổ sung công.</a>
   {% endif %}
   {% endif %}
 

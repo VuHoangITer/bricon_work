@@ -1,7 +1,7 @@
 """Đơn từ chấm công (mục Hành chính nhân sự): 6 loại đơn, nhân viên gửi ->
 quản lý duyệt. Riêng Xin nghỉ dùng lại form ký điện tử ở attendance.xin_nghi
 (sinh PDF), chỉ khác là giờ phải chờ duyệt mới ghi nhận nghỉ phép."""
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -150,11 +150,18 @@ def tao(loai):
         elif loai == LoaiDonTu.BO_SUNG_CONG:
             if ngay > hom_nay:
                 return _loi("Chỉ bổ sung công cho hôm nay hoặc ngày đã qua.")
+            cc = ChamCong.query.filter_by(nguoi_dung_id=current_user.id, ngay=ngay).first()
+            if cc and cc.gio_vao:
+                # Đã chấm vào thật -> KHÔNG cho sửa giờ vào, chỉ bổ sung giờ ra
+                gio_tu = don.gio_tu = None
+                if not gio_den:
+                    return _loi(f"Ngày này đã chấm vào lúc {cc.gio_vao:%H:%M} — chỉ cần nhập giờ ra cần bổ sung.")
+                if gio_den <= cc.gio_vao.time():
+                    return _loi(f"Giờ ra phải sau giờ đã chấm vào ({cc.gio_vao:%H:%M}).")
             if not (gio_tu or gio_den):
                 return _loi("Nhập ít nhất giờ vào hoặc giờ ra cần bổ sung.")
             if gio_tu and gio_den and gio_den <= gio_tu:
                 return _loi("Giờ ra phải sau giờ vào.")
-            cc = ChamCong.query.filter_by(nguoi_dung_id=current_user.id, ngay=ngay).first()
             if not gio_tu and not (cc and cc.gio_vao):
                 return _loi("Ngày này chưa có giờ vào — cần nhập cả giờ vào.")
             don.du_lieu_cu = services.mo_ta_cham_cong(cc)
@@ -185,9 +192,26 @@ def tao(loai):
         return redirect(url_for("don_tu.chi_tiet", id=don.id))
 
     ca_vao, ca_ra = _ca_mac_dinh()
+    # Bổ sung công: giờ đã chấm thật của 2 tháng gần đây -> form tự khoá ô
+    # giờ đã có (không cho sửa giờ chấm thật); ?ngay= để mở thẳng ngày cần bổ sung.
+    da_cham = {}
+    if loai == LoaiDonTu.BO_SUNG_CONG:
+        for c in ChamCong.query.filter(ChamCong.nguoi_dung_id == current_user.id,
+                                       ChamCong.ngay >= hom_nay - timedelta(days=62), ChamCong.ngay <= hom_nay):
+            da_cham[c.ngay.isoformat()] = {"vao": c.gio_vao.strftime("%H:%M") if c.gio_vao else "",
+                                           "ra": c.gio_ra.strftime("%H:%M") if c.gio_ra else ""}
+    ngay_mo = _doc_ngay_tham_so(request.args.get("ngay"), hom_nay)
     return render_template("don_tu_form.html", loai=loai, LoaiDonTu=LoaiDonTu,
-                           PhanLoaiTreSom=PhanLoaiTreSom, hom_nay=hom_nay,
-                           ca_vao=ca_vao, ca_ra=ca_ra)
+                           PhanLoaiTreSom=PhanLoaiTreSom, hom_nay=hom_nay, ngay_mo=ngay_mo,
+                           ca_vao=ca_vao, ca_ra=ca_ra, da_cham=da_cham)
+
+
+def _doc_ngay_tham_so(s, mac_dinh):
+    try:
+        d = date.fromisoformat(s) if s else mac_dinh
+    except ValueError:
+        return mac_dinh
+    return d if d <= mac_dinh else mac_dinh
 
 
 @bp.route("/<int:id>")

@@ -26,7 +26,7 @@
   {% endif %}
 
   <div class="don-dong"><label for="ngay">{{ bi('calendar') }} {{ 'Ngày cần bổ sung' if loai == LoaiDonTu.BO_SUNG_CONG else ('Ngày tăng ca' if loai == LoaiDonTu.TANG_CA else 'Ngày áp dụng') }}</label>
-    <input id="ngay" type="date" name="ngay" required value="{{ hom_nay.isoformat() }}"
+    <input id="ngay" type="date" name="ngay" required value="{{ (ngay_mo or hom_nay).isoformat() }}"
            {% if loai == LoaiDonTu.BO_SUNG_CONG %}max="{{ hom_nay.isoformat() }}"{% endif %}></div>
 
   {% if loai == LoaiDonTu.TRE_SOM %}
@@ -35,10 +35,13 @@
 
   {% elif loai == LoaiDonTu.BO_SUNG_CONG %}
   <div class="don-dong don-dong--doi">
-    <div><label for="gio_tu">{{ bi('clock') }} Giờ vào</label><input id="gio_tu" type="time" name="gio_tu" value="{{ ca_vao }}"></div>
-    <div><label for="gio_den">{{ bi('clock') }} Giờ ra</label><input id="gio_den" type="time" name="gio_den" value="{{ ca_ra }}"></div>
+    <div><label for="gio_tu">{{ bi('clock') }} Giờ vào</label><input id="gio_tu" type="time" name="gio_tu" value="{{ ca_vao }}" data-mac-dinh="{{ ca_vao }}">
+      <small class="bsc-khoa" data-khoa-vao hidden>{{ bi('lock', 'ic--xs') }} Đã chấm vào thật — không sửa được</small></div>
+    <div><label for="gio_den">{{ bi('clock') }} Giờ ra</label><input id="gio_den" type="time" name="gio_den" value="{{ ca_ra }}" data-mac-dinh="{{ ca_ra }}">
+      <small class="bsc-khoa" data-khoa-ra hidden>{{ bi('lock', 'ic--xs') }} Đã chấm ra thật — không sửa được</small></div>
   </div>
-  <div class="goi-y">Để trống ô nào thì giữ nguyên giờ đã chấm ô đó. Lịch sử điều chỉnh luôn được giữ lại.</div>
+  <div class="goi-y" data-bsc-goi-y>Chỉ bổ sung giờ còn thiếu — giờ đã chấm thật được giữ nguyên và khoá lại. Lịch sử điều chỉnh luôn được giữ lại.</div>
+  <script type="application/json" id="da-cham">{{ da_cham|tojson }}</script>
 
   {% elif loai == LoaiDonTu.CONG_TAC %}
   <div class="don-dong don-dong--doi">
@@ -75,6 +78,31 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+(function () {
+  // Bổ sung công: chọn ngày nào thì khoá ô giờ đã chấm thật của ngày đó
+  var dl = document.getElementById('da-cham'); if (!dl) return;
+  var daCham = JSON.parse(dl.textContent || '{}'), ngay = document.getElementById('ngay'),
+      vao = document.getElementById('gio_tu'), ra = document.getElementById('gio_den'),
+      khoaVao = document.querySelector('[data-khoa-vao]'), khoaRa = document.querySelector('[data-khoa-ra]'),
+      goiY = document.querySelector('[data-bsc-goi-y]');
+  function khoa(o, nhan, gio) {
+    if (gio) { o.value = gio; o.readOnly = true; o.disabled = true; o.classList.add('bsc-o-khoa'); }
+    else { o.readOnly = false; o.disabled = false; o.classList.remove('bsc-o-khoa'); if (!o.dataset.daSua) o.value = o.dataset.macDinh; }
+    nhan.hidden = !gio;
+  }
+  function capNhat() {
+    var c = daCham[ngay.value] || {};
+    khoa(vao, khoaVao, c.vao); khoa(ra, khoaRa, c.ra);
+    goiY.textContent = c.vao && c.ra ? 'Ngày này đã chấm đủ giờ vào và giờ ra — không cần bổ sung.'
+      : c.vao ? 'Ngày này đã chấm vào lúc ' + c.vao + ' — chỉ cần nhập giờ ra.'
+      : 'Ngày này chưa chấm công — nhập giờ vào và giờ ra.';
+  }
+  [vao, ra].forEach(function (o) { o.addEventListener('input', function () { o.dataset.daSua = '1'; }); });
+  ngay.addEventListener('change', capNhat);
+  capNhat();
+})();
+</script>
 <script>
 (function () {
   var pl = document.getElementById('phan_loai'), nhan = document.getElementById('nhan-gio-tre'), gio = document.getElementById('gio_tu');

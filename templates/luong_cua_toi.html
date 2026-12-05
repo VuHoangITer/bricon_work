@@ -58,6 +58,9 @@
   {% endif %}
 </div>
 
+{# Chi tiết ngày thiếu công: để NGOÀI phiếu lương (không in kèm), đặt trên đầu cho dễ hiểu #}
+<div class="khong-in pl-thieu-ngoai">{% include "_luong_ngay_thieu.html" %}</div>
+
 <div class="phieu-luong">
   <img class="pl-banner" src="{{ url_for('static', filename='img/banner_phieu_luong.png') }}" alt="BRICON Việt Nam">
   <div class="pl-dau">
