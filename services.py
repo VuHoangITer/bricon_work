@@ -173,8 +173,12 @@ def gui_anh_nhom_ql(url_anh: str, caption: str = "") -> bool:
 
 def co_nghi_phep_buoi(nguoi_dung_id: int, ngay, buoi: str) -> bool:
     """True nếu nhân viên có nghỉ phép đã ghi nhận cho đúng buổi này (hoặc
-    cả ngày) — dùng để bỏ qua tính đi trễ/về sớm cho đúng buổi đã xin nghỉ."""
+    cả ngày), HOẶC công ty cho nghỉ buổi này (Ngày nghỉ nửa buổi) — dùng để
+    bỏ qua tính đi trễ/về sớm cho đúng buổi không phải làm (VD công ty cho
+    nghỉ chiều -> về lúc 11:30 không bị tính về sớm)."""
     from models import XinNghi
+    if cong_ty_nghi_buoi(ngay, buoi):
+        return True
     return XinNghi.query.filter(
         XinNghi.nguoi_dung_id == nguoi_dung_id,
         XinNghi.ngay == ngay,
@@ -1169,7 +1173,7 @@ def nhac_viec_sap_qua_han(phut_truoc: int = 30) -> int:
 def nhac_cham_cong_sang() -> int:
     """7h45: gửi link chấm công cho từng nhân viên/quản lý (trừ Sếp/Admin —
     2 role này không tự chấm công). Trả về số người đã gửi."""
-    if la_hom_nay_nghi():
+    if la_hom_nay_nghi() or cong_ty_nghi_buoi(ngay_vn_hien_tai(), BuoiNghi.SANG):
         return 0
     base = current_app.config["BASE_URL"]
     nd = f"⏰ Nhớ chấm công vào nhé!\n\n{base}/cham-cong"
@@ -1182,7 +1186,7 @@ def nhac_cham_cong_chieu() -> int:
     """17h32: nhắc chấm công RA — chỉ nhắc đúng người đã chấm công VÀO hôm
     nay nhưng CHƯA chấm ra (không làm phiền người đã ra rồi hoặc chưa từng
     chấm vào). Trả về số người đã gửi."""
-    if la_hom_nay_nghi():
+    if la_hom_nay_nghi() or cong_ty_nghi_buoi(ngay_vn_hien_tai(), BuoiNghi.CHIEU):
         return 0
     base = current_app.config["BASE_URL"]
     hom_nay = ngay_vn_hien_tai()
@@ -2054,8 +2058,13 @@ def gio_cong_trong_ngay(cc: "ChamCong") -> float:
     phép (nghỉ phép không được cộng thêm công, đúng theo yêu cầu "công chỉ
     tính khi chấm công tại địa điểm").
 
-    Có mặt buổi sáng: chấm vào lúc hoặc trước giờ bắt đầu buổi chiều.
-    Có mặt buổi chiều: đã chấm ra, lúc hoặc sau giờ kết thúc buổi sáng.
+    Phải THẬT SỰ có làm trong buổi đó (ít nhất PHUT_TOI_THIEU_BUOI phút):
+    - Buổi sáng: chấm vào trước giờ kết thúc sáng − 30 phút (VD trước 11:00).
+    - Buổi chiều: chấm ra sau giờ bắt đầu chiều + 30 phút (VD sau 13:30).
+    VD công ty cho nghỉ chiều, về lúc 13:00 -> chỉ 0,5 công (trước đây
+    về sau 11:30 là tính cả buổi chiều, sai). Quên chấm ra mà có vào buổi
+    sáng -> 0,5 công. 30 phút đệm để chấm lệch vài giây quanh 13:00 không
+    bị tính nhầm thành có làm chiều.
     """
     if not cc.gio_vao:
         return 0.0
@@ -2063,10 +2072,14 @@ def gio_cong_trong_ngay(cc: "ChamCong") -> float:
     h_chieu, m_chieu = current_app.config["GIO_BAT_DAU_CHIEU"]
     moc_ket_thuc_sang = cc.gio_vao.replace(hour=h_sang, minute=m_sang, second=0, microsecond=0)
     moc_bat_dau_chieu = cc.gio_vao.replace(hour=h_chieu, minute=m_chieu, second=0, microsecond=0)
+    dem = timedelta(minutes=PHUT_TOI_THIEU_BUOI)
 
-    co_lam_sang = cc.gio_vao <= moc_bat_dau_chieu
-    co_lam_chieu = bool(cc.gio_ra) and cc.gio_ra >= moc_ket_thuc_sang
+    co_lam_sang = cc.gio_vao < moc_ket_thuc_sang - dem
+    co_lam_chieu = bool(cc.gio_ra) and cc.gio_ra > moc_bat_dau_chieu + dem
     return (0.5 if co_lam_sang else 0.0) + (0.5 if co_lam_chieu else 0.0)
+
+
+PHUT_TOI_THIEU_BUOI = 30  # phải làm ít nhất chừng này phút trong buổi mới tính nửa công
 
 
 # ---------------------------------------------------------------------------
@@ -2612,7 +2625,20 @@ def la_ngay_nghi(ngay: date) -> bool:
     from models import NgayNghiLe
     if ngay.weekday() == 6 and lay_cai_dat("NGHI_CHU_NHAT", "1") == "1":
         return True
-    return db.session.query(NgayNghiLe.id).filter_by(ngay=ngay).first() is not None
+    # Chỉ lễ nghỉ CẢ NGÀY; lễ nghỉ nửa buổi thì buổi còn lại vẫn đi làm.
+    return db.session.query(NgayNghiLe.id).filter_by(ngay=ngay, buoi=BuoiNghi.CA_NGAY).first() is not None
+
+
+def nghi_le_trong_ngay(ngay: date):
+    """Ngày nghỉ lễ của công ty khai cho ngày này (cả ngày hoặc nửa buổi), hoặc None."""
+    from models import NgayNghiLe
+    return NgayNghiLe.query.filter_by(ngay=ngay).first()
+
+
+def cong_ty_nghi_buoi(ngay: date, buoi: str) -> bool:
+    """Công ty cho nghỉ đúng buổi này (khai ở Ngày nghỉ: cả ngày hoặc buổi đó)."""
+    le = nghi_le_trong_ngay(ngay)
+    return bool(le and le.buoi in (buoi, BuoiNghi.CA_NGAY))
 
 
 def la_hom_nay_nghi() -> bool:
@@ -3031,6 +3057,9 @@ def tao_viec_dinh_ky(ngay: date | None = None, gui_zalo_bao: bool = True) -> dic
             if not mau_hop_nhan_vien(m, nv):
                 continue
             nghi = {x.buoi for x in XinNghi.query.filter_by(nguoi_dung_id=nv.id, ngay=ngay).all()}
+            le_buoi = nghi_le_trong_ngay(ngay)
+            if le_buoi:
+                nghi.add(le_buoi.buoi)  # công ty cho nghỉ nửa buổi
             try:
                 gio, phut = (int(x) for x in m.gio_han.split(":"))
             except ValueError:
@@ -3314,8 +3343,9 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
         kt = ds_moc[i + 1].tu_ngay if i + 1 < len(ds_moc) else cuoi
         giai_doan.append({"vt": m.vi_tri, "tu": bd, "den": kt - timedelta(days=1), "_kt": kt, "cong": 0.0})
 
-    ngay_co_cham = set()
+    ngay_co_cham, cc_theo_ngay = set(), {}
     for c in ChamCong.query.filter(ChamCong.nguoi_dung_id == nd.id, ChamCong.ngay >= dau, ChamCong.ngay < cuoi):
+        cc_theo_ngay[c.ngay] = c
         if c.gio_vao:
             ngay_co_cham.add(c.ngay)
         cong = gio_cong_trong_ngay(c)
@@ -3335,20 +3365,32 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
     # làm thì không tính. Ngày nhân viên tự xin nghỉ không liên quan.
     from models import NgayNghiLe
     cach_tra_le = lay_cai_dat("luong_ngay_le", "luong_co_ban")
-    so_ngay_le, ngay_le_tra = 0, []   # ngay_le_tra: [(ngày, vị trí lương)] trả kiểu lương cơ bản
+    so_ngay_le, ngay_le_tra = 0.0, []   # ngay_le_tra: [(lễ, phần công được trả, vị trí lương)]
     if cach_tra_le != "khong":
+        h_s, m_s = current_app.config["GIO_KET_THUC_SANG"]
+        h_c, m_c = current_app.config["GIO_BAT_DAU_CHIEU"]
+        dem = timedelta(minutes=PHUT_TOI_THIEU_BUOI)
         for le in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi).order_by(NgayNghiLe.ngay):
-            if le.ngay.weekday() == 6 or le.ngay in ngay_co_cham:
+            if not le.co_luong or le.ngay.weekday() == 6:
                 continue
             if nd.ngay_vao_lam and le.ngay < nd.ngay_vao_lam:
                 continue
+            # Đi làm ngay trong buổi được nghỉ thì đã có công theo chấm công -> không trả thêm
+            cc_le = cc_theo_ngay.get(le.ngay)
+            if cc_le and cc_le.gio_vao:
+                lam_sang = cc_le.gio_vao < cc_le.gio_vao.replace(hour=h_s, minute=m_s, second=0, microsecond=0) - dem
+                lam_chieu = bool(cc_le.gio_ra) and cc_le.gio_ra > cc_le.gio_vao.replace(
+                    hour=h_c, minute=m_c, second=0, microsecond=0) + dem
+                if (le.buoi == BuoiNghi.CA_NGAY) or (le.buoi == BuoiNghi.SANG and lam_sang) \
+                        or (le.buoi == BuoiNghi.CHIEU and lam_chieu):
+                    continue
             for g in giai_doan:
                 if g["tu"] <= le.ngay < g["_kt"]:
                     if cach_tra_le == "cong_day_du":
-                        g["cong"] += 1
-                        so_ngay_le += 1
+                        g["cong"] += le.so_buoi
+                        so_ngay_le += le.so_buoi
                     else:
-                        ngay_le_tra.append((le.ngay, g["vt"]))
+                        ngay_le_tra.append((le, le.so_buoi, g["vt"]))
                     break
 
     luong_cb = trach_nhiem = 0
@@ -3381,9 +3423,10 @@ def tinh_luong(nd, nam: int, thg: int) -> dict | None:
     vt_cuoi = giai_doan[-1]["vt"]  # năng lực + khấu trừ cố định theo vị trí cuối tháng
     nang_luc = [{"noi_dung": x.get("noi_dung") or "Năng lực", "tien": _tien(x), "loai": "nang_luc"}
                 for x in (vt_cuoi.nang_luc or []) if _tien(x)]
-    for ngay_le, vt_le in ngay_le_tra:
-        nang_luc.append({"noi_dung": f"Lương ngày {ngay_le.strftime('%d/%m')}: 1 ngày lương căn bản",
-                         "tien": round(vt_le.luong_co_ban / qd) if qd else 0, "loai": "ngay_le"})
+    for le, phan, vt_le in ngay_le_tra:
+        nhan = "1 ngày" if phan >= 1 else f"nửa ngày ({le.ten_buoi.lower()})"
+        nang_luc.append({"noi_dung": f"Lương ngày {le.ngay.strftime('%d/%m')}: {nhan} lương căn bản",
+                         "tien": round(vt_le.luong_co_ban * phan / qd) if qd else 0, "loai": "ngay_le"})
     for kt in (KhenThuong.query.filter(KhenThuong.nguoi_dung_id == nd.id, KhenThuong.ngay >= dau,
                                        KhenThuong.ngay < cuoi).order_by(KhenThuong.ngay).all()):
         nang_luc.append({"noi_dung": f"Thưởng {kt.ngay.strftime('%d/%m')} — {kt.ly_do}", "tien": int(kt.so_tien),

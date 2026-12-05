@@ -777,7 +777,22 @@ class NgayNghiLe(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     ngay = db.Column(db.Date, nullable=False, unique=True, index=True)
     ten = db.Column(db.String(255), nullable=False)
+    # Nghỉ cả ngày hay chỉ buổi sáng / buổi chiều (BuoiNghi). Nghỉ nửa buổi
+    # thì ngày đó vẫn là ngày làm việc ở buổi còn lại.
+    buoi = db.Column(db.String(10), nullable=False, default="ca_ngay", server_default="ca_ngay")
+    # Có trả lương cho buổi nghỉ không (VD Quốc khánh có lương; cúp điện
+    # cho nghỉ chiều không lương).
+    co_luong = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai)
+
+    @property
+    def ten_buoi(self) -> str:
+        return {"sang": "Buổi sáng", "chieu": "Buổi chiều"}.get(self.buoi, "Cả ngày")
+
+    @property
+    def so_buoi(self) -> float:
+        """Số công của phần nghỉ: cả ngày = 1, nửa buổi = 0,5."""
+        return 1.0 if self.buoi not in ("sang", "chieu") else 0.5
 
     def __repr__(self):
         return f"<NgayNghiLe {self.ngay} {self.ten}>"

@@ -547,11 +547,15 @@ def _ngay_nghi_trong_thang(thang: str) -> dict:
     dau = date(nam, thg, 1)
     cuoi = date(nam + (thg == 12), (thg % 12) + 1, 1)
     hom_nay = ngay_vn_hien_tai()
-    le = {n.ngay: n.ten for n in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi)}
+    le = {n.ngay: n for n in NgayNghiLe.query.filter(NgayNghiLe.ngay >= dau, NgayNghiLe.ngay < cuoi)}
     kq, d = {}, dau
     while d < cuoi and d <= hom_nay:
-        if services.la_ngay_nghi(d):
-            kq[d] = f"Nghỉ lễ: {le[d]}" if d in le else "Công ty nghỉ"
+        n = le.get(d)
+        if n and n.buoi in ("sang", "chieu") and d.weekday() != 6:
+            # Nghỉ nửa buổi: buổi còn lại vẫn làm, vẫn hiện dòng để biết
+            kq[d] = f"Công ty nghỉ {n.ten_buoi.lower()}: {n.ten}" + ("" if n.co_luong else " · không lương")
+        elif services.la_ngay_nghi(d):
+            kq[d] = (f"Nghỉ lễ: {n.ten}" + ("" if n.co_luong else " · không lương")) if n else "Công ty nghỉ"
         d += timedelta(days=1)
     return kq
 

@@ -28,7 +28,7 @@
   <div class="luong-toi-cong">
     <div class="luong-toi-cong-dau">
       <span>Ngày công thực tế</span>
-      <b>{{ p.cong|cong }} / {{ p.cong_chuan }} ngày ({{ '%.0f'|format(ti_le_cong) }}%){% if p.so_ngay_le %} · gồm {{ p.so_ngay_le }} ngày lễ{% endif %}</b>
+      <b>{{ p.cong|cong }} / {{ p.cong_chuan }} ngày ({{ '%.0f'|format(ti_le_cong) }}%){% if p.so_ngay_le %} · gồm {{ p.so_ngay_le|cong }} ngày lễ{% endif %}</b>
     </div>
     <div class="luong-thanh-cong">
       <span style="width:{{ [ti_le_cong, 100]|min|round(1) }}%"></span>
@@ -76,7 +76,7 @@
     <div><span>Họ và tên</span><b>{{ p.nd.ho_ten }}</b></div>
     <div><span>Mã nhân viên</span><b>{{ p.nd.ma_dinh_danh }}</b></div>
     <div><span>Vị trí</span><b>{{ p.ten_vi_tri }}</b></div>
-    <div><span>Ngày công thực tế</span><b>{{ p.cong|cong }} / {{ p.cong_chuan }} ngày{% if p.so_ngay_le %} <small style="font-weight:400">(gồm {{ p.so_ngay_le }} ngày lễ)</small>{% endif %}</b></div>
+    <div><span>Ngày công thực tế</span><b>{{ p.cong|cong }} / {{ p.cong_chuan }} ngày{% if p.so_ngay_le %} <small style="font-weight:400">(gồm {{ p.so_ngay_le|cong }} ngày lễ)</small>{% endif %}</b></div>
   </div>
   {% include "_luong_bang_phieu.html" %}
   <div class="pl-bang-chu">Bằng chữ: <i>{{ bang_chu }}</i></div>

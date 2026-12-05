@@ -27,8 +27,23 @@
     <div class="hang">
       <div class="o-nhap"><label>Ngày</label><input name="ngay" type="date" required></div>
       <div class="o-nhap"><label>Tên ngày lễ</label>
-        <input name="ten" required placeholder="VD: Quốc khánh 2/9" maxlength="255"></div>
+        <input type="text" name="ten" required placeholder="VD: Quốc khánh 2/9 · Cúp điện" maxlength="255"></div>
     </div>
+    <div class="hang">
+      <div class="o-nhap"><label>Nghỉ</label>
+        <div class="nn-chon">
+          <label><input type="radio" name="buoi" value="ca_ngay" checked><span>Cả ngày</span></label>
+          <label><input type="radio" name="buoi" value="sang"><span>Buổi sáng</span></label>
+          <label><input type="radio" name="buoi" value="chieu"><span>Buổi chiều</span></label>
+        </div></div>
+      <div class="o-nhap"><label>Lương</label>
+        <div class="nn-chon">
+          <label><input type="radio" name="co_luong" value="1" checked><span>Có lương</span></label>
+          <label><input type="radio" name="co_luong" value="0"><span>Không lương</span></label>
+        </div></div>
+    </div>
+    <div class="goi-y" style="margin-bottom:10px">Nghỉ nửa buổi: buổi còn lại vẫn đi làm và chấm công bình thường; về/vào đúng mốc buổi nghỉ không bị tính trễ, sớm.
+      Có lương: phiếu lương tự cộng tiền buổi nghỉ (cách trả chọn ở Lương &amp; thưởng). Khai trùng ngày đã có thì cập nhật lại.</div>
     <button class="nut nut--rong" type="submit">Lưu ngày nghỉ</button>
   </form>
 </details>
@@ -36,13 +51,15 @@
 <div class="tieu-khu"><h2>Ngày lễ đã khai báo</h2><span class="dem">{{ ds|length }}</span></div>
 <div class="the the--khong-dem bang-cuon">
   <table class="bang-the">
-    <thead><tr><th>Ngày</th><th>Thứ</th><th>Tên</th><th></th></tr></thead>
+    <thead><tr><th>Ngày</th><th>Thứ</th><th>Tên</th><th>Nghỉ</th><th>Lương</th><th></th></tr></thead>
     <tbody>
     {% for nnl in ds %}
       <tr>
         <td>{{ nnl.ngay.strftime('%d/%m/%Y') }}</td>
         <td>{{ ['Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy','Chủ nhật'][nnl.ngay.weekday()] }}</td>
         <td class="o-rong">{{ nnl.ten }}</td>
+        <td><span class="nhan" data-tt="{{ 'cho_duyet' if nnl.buoi != 'ca_ngay' else 'dang_lam' }}">{{ nnl.ten_buoi }}</span></td>
+        <td>{% if nnl.co_luong %}<span class="nhan" data-tt="hoan_thanh">Có lương</span>{% else %}<span class="nhan" data-tt="huy">Không lương</span>{% endif %}</td>
         <td class="o-hanh-dong" style="text-align:right">
           <form method="post" action="{{ url_for('admin.xoa_ngay_nghi', id=nnl.id) }}"
                 onsubmit="return confirm('Xoá ngày nghỉ {{ nnl.ten }} ({{ nnl.ngay.strftime('%d/%m/%Y') }})? Sau khi xoá, ngày này lại tính là ngày làm việc bình thường.')">
@@ -51,7 +68,7 @@
         </td>
       </tr>
     {% else %}
-      <tr><td colspan="4" style="color:var(--muc-mo)">Chưa khai báo ngày nghỉ lễ nào.</td></tr>
+      <tr><td colspan="6" style="color:var(--muc-mo)">Chưa khai báo ngày nghỉ lễ nào.</td></tr>
     {% endfor %}
     </tbody>
   </table>

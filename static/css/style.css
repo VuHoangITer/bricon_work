@@ -1403,3 +1403,8 @@ details.luong-cai-dat form { display:flex; flex-direction:column; gap:8px; margi
 .luong-cach input { margin-top:3px; accent-color:var(--chinh); width:16px; height:16px; flex:0 0 auto; }
 .luong-cach span { display:flex; flex-direction:column; gap:2px; }
 .luong-cach small { font-size:.76rem; color:var(--muc-mo); line-height:1.4; }
+/* Ngày nghỉ: chọn buổi / lương */
+.nn-chon { display:flex; flex-wrap:wrap; gap:6px; }
+.nn-chon input { display:none; }
+.nn-chon span { display:inline-block; padding:8px 14px; border:1px solid var(--vien-dam); border-radius:10px; background:#fff; font-weight:700; font-size:.84rem; cursor:pointer; }
+.nn-chon input:checked + span { background:var(--chinh); border-color:var(--chinh); color:#fff; }

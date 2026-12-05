@@ -504,15 +504,33 @@ def luu_ngay_nghi():
         flash("Ngày không hợp lệ.", "error")
         return redirect(url_for("admin.ngay_nghi"))
 
+    buoi = request.form.get("buoi") if request.form.get("buoi") in ("ca_ngay", "sang", "chieu") else "ca_ngay"
+    co_luong = request.form.get("co_luong") == "1"
     da_co = NgayNghiLe.query.filter_by(ngay=ngay).first()
     if da_co:
-        da_co.ten = ten
-        flash(f"Đã cập nhật tên ngày nghỉ {ngay:%d/%m/%Y}.", "success")
+        da_co.ten, da_co.buoi, da_co.co_luong = ten, buoi, co_luong
+        nnl = da_co
     else:
-        db.session.add(NgayNghiLe(ngay=ngay, ten=ten))
-        flash(f"Đã thêm ngày nghỉ {ngay:%d/%m/%Y} — {ten}.", "success")
+        nnl = NgayNghiLe(ngay=ngay, ten=ten, buoi=buoi, co_luong=co_luong)
+        db.session.add(nnl)
+    db.session.flush()
+    so = _tinh_lai_cham_cong_ngay(ngay)
     db.session.commit()
+    flash(f"Đã lưu ngày nghỉ {ngay:%d/%m/%Y} — {ten} ({nnl.ten_buoi.lower()}, "
+          f"{'có lương' if co_luong else 'không lương'})."
+          + (f" Đã tính lại đi trễ/về sớm cho {so} lượt chấm công ngày này." if so else ""), "success")
     return redirect(url_for("admin.ngay_nghi"))
+
+
+def _tinh_lai_cham_cong_ngay(ngay) -> int:
+    """Khai/sửa/xoá ngày nghỉ (nhất là nghỉ nửa buổi) -> tính lại đi trễ/về
+    sớm của các lượt chấm công ngày đó theo quy tắc mới (VD công ty cho nghỉ
+    chiều thì về lúc 13:00 không còn bị tính về sớm). Không tự commit."""
+    from models import ChamCong
+    ds = ChamCong.query.filter_by(ngay=ngay).all()
+    for cc in ds:
+        services.tinh_lai_tre_som(cc)
+    return len(ds)
 
 
 @bp.route("/ngay-nghi/<int:id>/xoa", methods=["POST"])
@@ -522,6 +540,8 @@ def xoa_ngay_nghi(id):
     nnl = db.session.get(NgayNghiLe, id) or abort(404)
     ten, ngay = nnl.ten, nnl.ngay
     db.session.delete(nnl)
+    db.session.flush()
+    _tinh_lai_cham_cong_ngay(ngay)
     db.session.commit()
     flash(f"Đã xoá ngày nghỉ {ten} ({ngay:%d/%m/%Y}).", "success")
     return redirect(url_for("admin.ngay_nghi"))
