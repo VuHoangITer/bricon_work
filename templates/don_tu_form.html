@@ -78,6 +78,17 @@
 {% endblock %}
 
 {% block scripts %}
+{% if lich_nghi %}
+{% include "_chan_ngay_nghi.html" %}
+<script>
+(function () {
+  // Đi trễ / về sớm / bổ sung công: không cho chọn Chủ nhật, ngày lễ, buổi công ty đã nghỉ
+  var ngay = document.getElementById('ngay'), pl = document.getElementById('phan_loai');
+  var kt = ganChanNgay(ngay, function () { return pl ? (pl.value === 'di_tre' ? 'sang' : 'chieu') : null; });
+  if (pl) pl.addEventListener('change', kt);
+})();
+</script>
+{% endif %}
 <script>
 (function () {
   // Bổ sung công: chọn ngày nào thì khoá ô giờ đã chấm thật của ngày đó

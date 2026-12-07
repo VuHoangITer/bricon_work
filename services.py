@@ -2635,6 +2635,36 @@ def nghi_le_trong_ngay(ngay: date):
     return NgayNghiLe.query.filter_by(ngay=ngay).first()
 
 
+def ly_do_khong_lam_don(ngay: date, buoi: str | None = None) -> str | None:
+    """Ngày (và buổi) này công ty đã nghỉ thì không làm đơn xin nghỉ / đi
+    trễ / về sớm / bổ sung công được — trả về câu báo lỗi, None nếu được.
+    buoi = "sang"/"chieu": còn chặn khi công ty cho nghỉ đúng buổi đó."""
+    thu = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"][ngay.weekday()]
+    le = nghi_le_trong_ngay(ngay)
+    if ngay.weekday() == 6 and lay_cai_dat("NGHI_CHU_NHAT", "1") == "1":
+        return f"{ngay:%d/%m/%Y} là Chủ nhật — công ty nghỉ, không cần làm đơn."
+    if le and le.buoi == BuoiNghi.CA_NGAY:
+        return f"{thu} {ngay:%d/%m/%Y} là ngày nghỉ của công ty ({le.ten}) — không cần làm đơn."
+    if le and buoi and le.buoi == buoi:
+        return (f"{thu} {ngay:%d/%m/%Y} công ty đã cho nghỉ {le.ten_buoi.lower()} ({le.ten}) "
+                f"— không cần làm đơn cho buổi này.")
+    return None
+
+
+def lich_nghi_cho_form(hom_nay: date) -> dict:
+    """Dữ liệu cho form đơn từ chặn ngay ngày nghỉ trên trình duyệt:
+    {"chu_nhat": bool, "ca_ngay": {iso: tên}, "nua_buoi": {iso: [buổi, tên]}}
+    trong khoảng ±6 tháng quanh hôm nay."""
+    from models import NgayNghiLe
+    ds = NgayNghiLe.query.filter(NgayNghiLe.ngay >= hom_nay - timedelta(days=190),
+                                 NgayNghiLe.ngay <= hom_nay + timedelta(days=190)).all()
+    return {
+        "chu_nhat": lay_cai_dat("NGHI_CHU_NHAT", "1") == "1",
+        "ca_ngay": {n.ngay.isoformat(): n.ten for n in ds if n.buoi == BuoiNghi.CA_NGAY},
+        "nua_buoi": {n.ngay.isoformat(): [n.buoi, n.ten] for n in ds if n.buoi != BuoiNghi.CA_NGAY},
+    }
+
+
 def cong_ty_nghi_buoi(ngay: date, buoi: str) -> bool:
     """Công ty cho nghỉ đúng buổi này (khai ở Ngày nghỉ: cả ngày hoặc buổi đó)."""
     le = nghi_le_trong_ngay(ngay)
@@ -3212,6 +3242,9 @@ def ap_dung_don_tu(don: "DonTu"):
         buoi = don.buoi or BuoiNghi.CA_NGAY
         ngay, ngay_cuoi = don.ngay, don.ngay_den or don.ngay
         while ngay <= ngay_cuoi:
+            if la_ngay_nghi(ngay):  # Chủ nhật / lễ nằm giữa khoảng nghỉ: không tính là ngày nghỉ phép
+                ngay += timedelta(days=1)
+                continue
             if not XinNghi.query.filter_by(nguoi_dung_id=don.nguoi_dung_id, ngay=ngay, buoi=buoi).first():
                 db.session.add(XinNghi(
                     nguoi_dung_id=don.nguoi_dung_id, ngay=ngay, buoi=buoi,

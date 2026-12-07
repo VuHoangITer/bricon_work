@@ -279,6 +279,13 @@ def xin_nghi():
             buoi = BuoiNghi.CA_NGAY
         if ngay_dau != ngay_cuoi:
             buoi = BuoiNghi.CA_NGAY  # nghỉ nhiều ngày thì luôn tính cả ngày mỗi ngày
+        # Ngày bắt đầu / kết thúc không được là Chủ nhật, ngày lễ (hoặc buổi công
+        # ty đã cho nghỉ). Chủ nhật / lễ nằm GIỮA khoảng nghỉ thì tự bỏ qua khi duyệt.
+        for ngay_kt in {ngay_dau, ngay_cuoi}:
+            loi_ngay = services.ly_do_khong_lam_don(ngay_kt, buoi if buoi != BuoiNghi.CA_NGAY else None)
+            if loi_ngay:
+                flash(loi_ngay, "error")
+                return redirect(url_for("attendance.xin_nghi"))
 
         ly_do = (request.form.get("ly_do") or "").strip()
         if not ly_do:
@@ -362,7 +369,7 @@ def xin_nghi():
         .all()
     )
     return render_template("xin_nghi.html", lich_su=lich_su, dong_nghiep=dong_nghiep,
-                           PhanLoaiNghi=PhanLoaiNghi)
+                           PhanLoaiNghi=PhanLoaiNghi, lich_nghi=services.lich_nghi_cho_form(ngay_vn_hien_tai()))
 
 
 @bp.route("/xin-nghi/xem-truoc-don", methods=["POST"])

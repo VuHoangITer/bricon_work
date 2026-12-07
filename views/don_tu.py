@@ -8,7 +8,7 @@ from flask_login import current_user, login_required
 
 import services
 from extensions import db
-from models import (ChamCong, DonTu, LoaiDonTu, NguoiDung, PhanLoaiTreSom, TrangThaiDonTu,
+from models import (BuoiNghi, ChamCong, DonTu, LoaiDonTu, NguoiDung, PhanLoaiTreSom, TrangThaiDonTu,
                     VaiTro, gio_vn_hien_tai, ngay_vn_hien_tai)
 
 bp = Blueprint("don_tu", __name__, url_prefix="/don-tu")
@@ -132,6 +132,14 @@ def tao(loai):
         ngay = _doc_ngay("ngay")
         if not ngay:
             return _loi("Chọn ngày áp dụng.")
+        if loai in (LoaiDonTu.TRE_SOM, LoaiDonTu.BO_SUNG_CONG):
+            # Chủ nhật / ngày lễ (hoặc buổi công ty đã cho nghỉ) thì không có gì để xin
+            buoi_kt = None
+            if loai == LoaiDonTu.TRE_SOM:
+                buoi_kt = BuoiNghi.SANG if request.form.get("phan_loai") == PhanLoaiTreSom.DI_TRE else BuoiNghi.CHIEU
+            loi_ngay = services.ly_do_khong_lam_don(ngay, buoi_kt)
+            if loi_ngay:
+                return _loi(loi_ngay)
         gio_tu, gio_den = _doc_gio("gio_tu"), _doc_gio("gio_den")
         ly_do = (request.form.get("ly_do") or "").strip()
         if not ly_do:
@@ -203,7 +211,9 @@ def tao(loai):
     ngay_mo = _doc_ngay_tham_so(request.args.get("ngay"), hom_nay)
     return render_template("don_tu_form.html", loai=loai, LoaiDonTu=LoaiDonTu,
                            PhanLoaiTreSom=PhanLoaiTreSom, hom_nay=hom_nay, ngay_mo=ngay_mo,
-                           ca_vao=ca_vao, ca_ra=ca_ra, da_cham=da_cham)
+                           ca_vao=ca_vao, ca_ra=ca_ra, da_cham=da_cham,
+                           lich_nghi=services.lich_nghi_cho_form(hom_nay)
+                           if loai in (LoaiDonTu.TRE_SOM, LoaiDonTu.BO_SUNG_CONG) else None)
 
 
 def _doc_ngay_tham_so(s, mac_dinh):

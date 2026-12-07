@@ -1,0 +1,36 @@
+{# Chặn chọn Chủ nhật / ngày lễ (hoặc buổi công ty đã cho nghỉ) trên form đơn từ.
+   Cần biến lich_nghi = services.lich_nghi_cho_form(). Dùng: ganChanNgay(ô_ngày, hàm_lấy_buổi).
+   Server vẫn kiểm tra lại (services.ly_do_khong_lam_don) — đây chỉ để báo ngay cho dễ. #}
+<script type="application/json" id="lich-nghi">{{ lich_nghi|tojson }}</script>
+<script>
+(function () {
+  var L = JSON.parse(document.getElementById('lich-nghi').textContent || '{}');
+  var THU = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  var BUOI = { sang: 'buổi sáng', chieu: 'buổi chiều' };
+  function dd(iso) { var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+  window.kiemNgayNghi = function (iso, buoi) {
+    if (!iso) return '';
+    var t = new Date(iso + 'T00:00:00').getDay();
+    if (t === 0 && L.chu_nhat) return dd(iso) + ' là Chủ nhật — công ty nghỉ, không cần làm đơn.';
+    if (L.ca_ngay && L.ca_ngay[iso]) return THU[t] + ' ' + dd(iso) + ' là ngày nghỉ của công ty (' + L.ca_ngay[iso] + ') — không cần làm đơn.';
+    var n = L.nua_buoi && L.nua_buoi[iso];
+    if (n && buoi && n[0] === buoi) return THU[t] + ' ' + dd(iso) + ' công ty đã cho nghỉ ' + BUOI[buoi] + ' (' + n[1] + ') — không cần làm đơn cho buổi này.';
+    return '';
+  };
+  window.ganChanNgay = function (o, layBuoi) {
+    if (!o) return function () {};
+    var loi = document.createElement('small');
+    loi.className = 'chan-ngay-loi'; loi.hidden = true;
+    o.insertAdjacentElement('afterend', loi);
+    function kt() {
+      var m = window.kiemNgayNghi(o.value, layBuoi ? layBuoi() : null);
+      o.setCustomValidity(m);
+      o.classList.toggle('chan-ngay-sai', !!m);
+      loi.textContent = m ? '⚠ ' + m : ''; loi.hidden = !m;
+    }
+    o.addEventListener('change', kt); o.addEventListener('input', kt);
+    kt();
+    return kt;
+  };
+})();
+</script>

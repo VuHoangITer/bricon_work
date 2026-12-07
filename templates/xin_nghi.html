@@ -112,6 +112,16 @@
 {% endblock %}
 
 {% block scripts %}
+{% include "_chan_ngay_nghi.html" %}
+<script>
+(function () {
+  // Không cho chọn Chủ nhật / ngày lễ làm ngày bắt đầu hay kết thúc
+  var d = document.getElementById('ngay_dau'), c = document.getElementById('ngay_cuoi'), b = document.getElementById('chon-buoi');
+  function buoi() { return (!c.value || d.value === c.value) && b.value !== 'ca_ngay' ? b.value : null; }
+  var ktDau = ganChanNgay(d, buoi), ktCuoi = ganChanNgay(c, buoi);
+  [d, c, b].forEach(function (o) { o.addEventListener('change', function () { ktDau(); ktCuoi(); }); });
+})();
+</script>
 <script>
 (function () {
   const dau = document.getElementById('ngay_dau');
