@@ -1429,3 +1429,11 @@ input.bsc-o-khoa { background:#f3f2ee !important; color:var(--muc-mo); cursor:no
 .chan-ngay-loi { display:block; margin-top:5px; font-size:.78rem; font-weight:600; color:#b8483f; }
 .chan-ngay-loi[hidden] { display:none; }
 input.chan-ngay-sai { border-color:#d64538 !important; background:#fdf3f2 !important; }
+
+/* Chấm ra trước giờ: hỏi lại; vừa chấm ra: cho huỷ nếu bấm nhầm */
+.cc-xac-nhan-som { margin-bottom:10px; padding:12px; border-radius:10px; background:#fff4e5; border:1px solid #f5c07a; font-size:.88rem; line-height:1.45; }
+.cc-xac-nhan-som .ic { vertical-align:-3px; color:#d97706; }
+.cc-xac-nhan-nut { display:flex; gap:8px; margin-top:10px; }
+.cc-xac-nhan-nut .nut { flex:1; }
+.cc-huy-ra { margin-top:8px; }
+.cc-huy-ra .nut { font-size:.84rem; }

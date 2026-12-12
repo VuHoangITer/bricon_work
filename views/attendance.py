@@ -101,17 +101,40 @@ def _lich_thang(nd, ngay_hn) -> dict:
     )
 
 
+# Bấm nhầm "Chấm công ra" (VD vừa chấm vào xong bấm luôn nút ra): được tự
+# huỷ trong chừng này phút sau khi chấm ra.
+PHUT_HUY_CHAM_RA = 10
+
+
+def _gio_ra_chuan(nguoi_dung_id: int, ngay: date) -> tuple[int, int]:
+    """Giờ ra chuẩn để so về sớm: nghỉ phép buổi chiều -> hết buổi sáng,
+    còn lại theo ca (kể cả đơn Đổi ca)."""
+    if services.co_nghi_phep_buoi(nguoi_dung_id, ngay, BuoiNghi.CHIEU):
+        return current_app.config["GIO_KET_THUC_SANG"]
+    return services.ca_lam_viec(nguoi_dung_id, ngay)[1]
+
+
 @bp.route("/")
 @login_required
 def trang_cham_cong():
     if current_user.la_admin_sep:
         # Sếp/Quản trị không tự chấm công — bấm vào đây thấy luôn bảng công.
         return redirect(url_for("attendance.bang_cong"))
+    ngay_hn, bay_gio = ngay_vn_hien_tai(), gio_vn_hien_tai()
+    lich = _lich_thang(current_user, ngay_hn)
+    hn = lich["hom_nay"]
+    huy_ra_con = 0  # số phút còn được huỷ chấm ra
+    if hn and hn.gio_ra:
+        con = PHUT_HUY_CHAM_RA * 60 - (bay_gio - hn.gio_ra).total_seconds()
+        huy_ra_con = max(0, int(-(-con // 60)))
     return render_template(
         "attendance.html", xem_nv=False,
         diems=DiemChamCong.query.filter_by(dang_hoat_dong=True).all(),
         la_hom_nay_nghi=services.la_hom_nay_nghi(),
-        **_lich_thang(current_user, ngay_vn_hien_tai()),
+        gio_ra_chuan=_gio_ra_chuan(current_user.id, ngay_hn),
+        phut_hien_tai=bay_gio.hour * 60 + bay_gio.minute + bay_gio.second / 60,
+        huy_ra_con=huy_ra_con,
+        **lich,
     )
 
 
@@ -230,11 +253,14 @@ def cham_cong_ra():
     # Có nghỉ phép buổi chiều (hoặc cả ngày) hôm nay -> so về sớm với giờ
     # kết thúc buổi sáng (11h30 mặc định) thay vì giờ ra chuẩn cả ngày, vì
     # buổi chiều đã được duyệt nghỉ, chỉ cần làm đủ buổi sáng thôi.
-    if services.co_nghi_phep_buoi(current_user.id, ngay_vn_hien_tai(), BuoiNghi.CHIEU):
-        som, phut_som = services.tinh_ve_som(bay_gio, current_app.config["GIO_KET_THUC_SANG"])
-    else:
-        som, phut_som = services.tinh_ve_som(
-            bay_gio, services.ca_lam_viec(current_user.id, ngay_vn_hien_tai())[1])
+    gio_chuan = _gio_ra_chuan(current_user.id, ngay_vn_hien_tai())
+    som, phut_som = services.tinh_ve_som(bay_gio, gio_chuan)
+    # Chưa tới giờ ra mà bấm "Chấm công ra" -> phải xác nhận "về sớm" thì mới
+    # ghi, tránh bấm nhầm (VD vừa chấm vào xong bấm luôn nút ra).
+    if som and request.form.get("xac_nhan_som") != "1":
+        flash(f"Bây giờ mới {bay_gio:%H:%M}, chưa tới giờ ra {gio_chuan[0]:02d}:{gio_chuan[1]:02d} — "
+              "CHƯA chấm ra. Nếu thật sự về sớm, bấm Chấm công ra rồi chọn \"Vẫn chấm ra\".", "warning")
+        return redirect(url_for("attendance.trang_cham_cong"))
 
     cc.gio_ra = bay_gio
     cc.lat_ra, cc.lng_ra, cc.do_chinh_xac_ra = lat, lng, do_chinh_xac
@@ -248,6 +274,30 @@ def cham_cong_ra():
     if som:
         msg += f" Ghi nhận về sớm {phut_som} phút."
     flash(msg, "warning" if som else "success")
+    return redirect(url_for("attendance.trang_cham_cong"))
+
+
+@bp.route("/ra/huy", methods=["POST"])
+@login_required
+def huy_cham_ra():
+    """Bấm nhầm chấm ra -> tự huỷ trong PHUT_HUY_CHAM_RA phút, quay về trạng
+    thái "đã vào, chưa ra" để chấm ra lại đúng lúc. Ghi lại vào ghi chú."""
+    cc = ChamCong.query.filter_by(nguoi_dung_id=current_user.id, ngay=ngay_vn_hien_tai()).first()
+    bay_gio = gio_vn_hien_tai()
+    if not cc or not cc.gio_ra:
+        flash("Hôm nay chưa chấm công ra, không có gì để huỷ.", "info")
+        return redirect(url_for("attendance.trang_cham_cong"))
+    if (bay_gio - cc.gio_ra).total_seconds() > PHUT_HUY_CHAM_RA * 60:
+        flash(f"Đã quá {PHUT_HUY_CHAM_RA} phút, không tự huỷ được nữa — làm đơn Bổ sung công "
+              "hoặc báo quản trị để sửa giờ ra.", "error")
+        return redirect(url_for("attendance.trang_cham_cong"))
+    ghi = f"[Tự huỷ chấm ra {cc.gio_ra:%H:%M} lúc {bay_gio:%H:%M} — bấm nhầm]"
+    cc.ghi_chu = f"{cc.ghi_chu}\n{ghi}" if cc.ghi_chu else ghi
+    cc.gio_ra = cc.lat_ra = cc.lng_ra = cc.do_chinh_xac_ra = None
+    cc.diem_ra_id = cc.khoang_cach_ra = None
+    cc.ve_som, cc.so_phut_som, cc.som_co_phep = False, 0, False
+    db.session.commit()
+    flash("Đã huỷ lần chấm ra. Nhớ bấm Chấm công ra lại khi về.", "success")
     return redirect(url_for("attendance.trang_cham_cong"))
 
 

@@ -112,14 +112,30 @@
   {% elif not hom_nay.gio_ra %}
   <div class="cc-hom-nay">Đã vào lúc <b>{{ hom_nay.gio_vao.strftime('%H:%M') if hom_nay.gio_vao else '—' }}</b>
     {%- if hom_nay.di_tre %} · <span style="color:var(--lam-lai)">trễ {{ hom_nay.so_phut_tre }}′{% if hom_nay.tre_co_phep %} (đã duyệt){% endif %}</span>{% endif %}</div>
-  <form method="post" data-can-vi-tri action="{{ url_for('attendance.cham_cong_ra') }}" class="cc-form">
+  <form method="post" data-can-vi-tri action="{{ url_for('attendance.cham_cong_ra') }}" class="cc-form"
+        data-gio-ra="{{ gio_ra_chuan[0] * 60 + gio_ra_chuan[1] }}" data-phut-server="{{ phut_hien_tai }}">
     <input type="hidden" name="lat"><input type="hidden" name="lng"><input type="hidden" name="do_chinh_xac">
+    <input type="hidden" name="xac_nhan_som" value="">
+    <div class="cc-xac-nhan-som" data-xac-nhan-som hidden>
+      <div>{{ bi('alert-triangle') }} Bây giờ mới <b data-gio-bay-gio></b>, chưa tới giờ ra <b>{{ '%02d:%02d'|format(gio_ra_chuan[0], gio_ra_chuan[1]) }}</b>.
+        Chấm ra bây giờ sẽ bị tính <b>về sớm</b>.</div>
+      <div class="cc-xac-nhan-nut">
+        <button type="button" class="nut nut--phu" data-huy-som>Bấm nhầm, thôi</button>
+        <button type="button" class="nut nut--den" data-van-cham-ra>Vẫn chấm ra</button>
+      </div>
+    </div>
     <button class="nut nut--den nut--rong nut--lon" type="submit" data-nut-gui>{{ bi('clock') }} Chấm công ra</button>
     <div class="goi-y" style="text-align:center" data-vi-tri>Giờ ra chuẩn: {{ '%02d:%02d'|format(ca_ra[0], ca_ra[1]) }}</div>
   </form>
   {% else %}
   <div class="cc-hom-nay">{{ bi('check-circle') }} Hôm nay: vào <b>{{ hom_nay.gio_vao.strftime('%H:%M') }}</b> · ra <b>{{ hom_nay.gio_ra.strftime('%H:%M') }}</b>
     {%- if hom_nay.diem_vao %} · {{ hom_nay.diem_vao.ten }}{% endif %}</div>
+  {% if huy_ra_con %}
+  <form method="post" action="{{ url_for('attendance.huy_cham_ra') }}" class="cc-huy-ra"
+        onsubmit="return confirm('Huỷ lần chấm ra lúc {{ hom_nay.gio_ra.strftime('%H:%M') }}? Bạn sẽ phải chấm ra lại khi về.')">
+    <button type="submit" class="nut nut--phu nut--rong">{{ bi('rotate-ccw') }} Bấm nhầm? Huỷ chấm ra (còn {{ huy_ra_con }} phút)</button>
+  </form>
+  {% endif %}
   {% endif %}
   {% endif %}
 </div>

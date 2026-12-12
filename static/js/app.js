@@ -54,8 +54,30 @@ function khoiTaoChamCong() {
   document.querySelectorAll('form[data-can-vi-tri]').forEach((form) => {
     const nut = form.querySelector('[data-nut-gui]');
     if (!nut) return;
+    // Nút "Chấm công ra": chưa tới giờ ra chuẩn thì hỏi lại trước (chống
+    // bấm nhầm ngay sau khi chấm vào). Giờ lấy theo máy chủ lúc tải trang.
+    const hop = form.querySelector('[data-xac-nhan-som]');
+    const taiLuc = Date.now();
+    const phutBayGio = () => parseFloat(form.dataset.phutServer) + (Date.now() - taiLuc) / 60000;
+    if (hop) {
+      hop.querySelector('[data-huy-som]').addEventListener('click', () => {
+        hop.hidden = true; nut.style.display = '';
+      });
+      hop.querySelector('[data-van-cham-ra]').addEventListener('click', () => {
+        form.querySelector('[name=xac_nhan_som]').value = '1';
+        hop.hidden = true; nut.style.display = '';
+        layViTri(form, nut);
+      });
+    }
     nut.addEventListener('click', (e) => {
       e.preventDefault();
+      if (hop && phutBayGio() < parseInt(form.dataset.gioRa, 10)) {
+        const p = Math.floor(phutBayGio());
+        hop.querySelector('[data-gio-bay-gio]').textContent =
+          String(Math.floor(p / 60)).padStart(2, '0') + ':' + String(p % 60).padStart(2, '0');
+        hop.hidden = false; nut.style.display = 'none';
+        return;
+      }
       layViTri(form, nut);
     });
   });
