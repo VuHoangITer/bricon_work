@@ -304,6 +304,12 @@ class NguoiDung(UserMixin, db.Model):
     # giấy tờ nhân sự (hợp đồng, bàn giao, cam kết, biên bản vi phạm…) của
     # mọi nhân viên, dù không phải Ban giám đốc/Quản trị.
     quan_ly_giay_to = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # Quyền riêng (tick ở Nhân sự) cho người làm hành chính / kế toán dù không
+    # phải Ban giám đốc: lập biên bản cho cả công ty, vào Lương & thưởng,
+    # xem bảng công cả công ty (để tính lương — KHÔNG được chấm bù / sửa công).
+    quyen_lap_bien_ban = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    quyen_tinh_luong = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    quyen_cham_cong = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # Giai đoạn phát triển (thử việc / chính thức / phát huy) + mảng phụ
     # trách (VD Online: "CSKH,Sàn TMĐT") — quyết định bộ nhiệm vụ hằng ngày.
     giai_doan = db.Column(db.String(20), nullable=False, default=GiaiDoan.CHINH_THUC,
@@ -386,6 +392,36 @@ class NguoiDung(UserMixin, db.Model):
     @property
     def duoc_quan_ly_giay_to(self) -> bool:
         return self.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) or bool(self.quan_ly_giay_to)
+
+    @property
+    def bien_ban_toan_cty(self) -> bool:
+        """Xem / lập biên bản cho cả công ty: Ban giám đốc, Quản trị, hoặc
+        người được tick "Lập biên bản"."""
+        return self.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) or bool(self.quyen_lap_bien_ban)
+
+    @property
+    def duoc_lap_bien_ban(self) -> bool:
+        return self.la_quan_ly or bool(self.quyen_lap_bien_ban)
+
+    @property
+    def duoc_tinh_luong(self) -> bool:
+        """Vào Lương & thưởng (bảng lương, phiếu, khen thưởng, mẫu lương)."""
+        return self.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) or bool(self.quyen_tinh_luong)
+
+    @property
+    def cham_cong_toan_cty(self) -> bool:
+        """Xem bảng công / lịch chấm công của cả công ty."""
+        return self.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) or bool(self.quyen_cham_cong)
+
+    @property
+    def duoc_xem_bang_cong(self) -> bool:
+        return self.la_quan_ly or bool(self.quyen_cham_cong)
+
+    @property
+    def duoc_sua_cong(self) -> bool:
+        """Chấm bù / sửa giờ vào-ra: CHỈ Quản trị — Ban giám đốc hay người
+        được tick "Xem bảng công cả công ty" cũng không được."""
+        return self.vai_tro == VaiTro.ADMIN
 
     @property
     def la_admin_thuan(self) -> bool:

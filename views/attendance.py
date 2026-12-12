@@ -123,7 +123,7 @@ def cham_cong_nhan_vien(id):
     nd = db.session.get(NguoiDung, id) or abort(404)
     if nd.id == current_user.id:
         return redirect(url_for("attendance.trang_cham_cong", thang=request.args.get("thang")))
-    if not (current_user.la_admin_sep or (current_user.la_quan_ly and current_user.cung_bo_phan(nd))):
+    if not (current_user.cham_cong_toan_cty or (current_user.la_quan_ly and current_user.cung_bo_phan(nd))):
         abort(403)
     return render_template("attendance.html", xem_nv=True, **_lich_thang(nd, ngay_vn_hien_tai()))
 
@@ -472,7 +472,7 @@ def _du_lieu_bang_cong(thang: str, nguoi_id: int | None = None):
 
     q_cc = ChamCong.query.filter(ChamCong.ngay >= dau, ChamCong.ngay < cuoi)
     q_xn = XinNghi.query.filter(XinNghi.ngay >= dau, XinNghi.ngay < cuoi)
-    if current_user.vai_tro == VaiTro.QUAN_LY and current_user.ds_bo_phan_id:
+    if not current_user.cham_cong_toan_cty and current_user.vai_tro == VaiTro.QUAN_LY and current_user.ds_bo_phan_id:
         q_cc = q_cc.join(NguoiDung).filter(NguoiDung.thuoc_bo_phan(current_user.ds_bo_phan_id))
         q_xn = q_xn.join(NguoiDung, XinNghi.nguoi_dung_id == NguoiDung.id).filter(
             NguoiDung.thuoc_bo_phan(current_user.ds_bo_phan_id))
@@ -508,7 +508,7 @@ def _du_lieu_bang_cong(thang: str, nguoi_id: int | None = None):
         DonTu.loai.in_((LoaiDonTu.TANG_CA, LoaiDonTu.CONG_TAC)),
         DonTu.ngay >= dau, DonTu.ngay < cuoi,
     )
-    if current_user.vai_tro == VaiTro.QUAN_LY and current_user.ds_bo_phan_id:
+    if not current_user.cham_cong_toan_cty and current_user.vai_tro == VaiTro.QUAN_LY and current_user.ds_bo_phan_id:
         q_don = q_don.join(NguoiDung, DonTu.nguoi_dung_id == NguoiDung.id).filter(
             NguoiDung.thuoc_bo_phan(current_user.ds_bo_phan_id))
     if nguoi_id:
@@ -528,7 +528,7 @@ def _nhan_vien_bo_loc():
     thấy người trong bộ phận mình (khớp phạm vi dữ liệu _du_lieu_bang_cong
     đã lọc sẵn); Sếp/Admin thấy toàn bộ."""
     q = NguoiDung.query.filter_by(dang_hoat_dong=True)
-    if current_user.vai_tro == VaiTro.QUAN_LY and current_user.ds_bo_phan_id:
+    if not current_user.cham_cong_toan_cty and current_user.vai_tro == VaiTro.QUAN_LY and current_user.ds_bo_phan_id:
         q = q.filter(NguoiDung.thuoc_bo_phan(current_user.ds_bo_phan_id))
     return q.order_by(NguoiDung.ho_ten).all()
 
@@ -536,7 +536,7 @@ def _nhan_vien_bo_loc():
 @bp.route("/bang-cong")
 @login_required
 def bang_cong():
-    if not current_user.la_quan_ly:
+    if not current_user.duoc_xem_bang_cong:
         abort(403)
     thang = request.args.get("thang") or ngay_vn_hien_tai().strftime("%Y-%m")
     nguoi = request.args.get("nguoi", type=int)
@@ -604,7 +604,7 @@ def sua_cham_cong():
     (quên chấm, máy lỗi GPS, bị đánh "nghỉ không phép" nhầm…). Bắt buộc ghi
     lý do; mọi lần sửa được ghi lại vào ghi chú của bản ghi chấm công.
     CHỈ role Quản trị (Admin) — Ban giám đốc cũng không được."""
-    if not current_user.la_admin_thuan:
+    if not current_user.duoc_sua_cong:
         abort(403)
     nguoi_id = request.values.get("nguoi", type=int)
     ngay_raw = (request.values.get("ngay") or "").strip()
@@ -695,7 +695,7 @@ def sua_cham_cong():
 @bp.route("/bang-cong/xuat")
 @login_required
 def xuat_bang_cong():
-    if not current_user.la_quan_ly:
+    if not current_user.duoc_xem_bang_cong:
         abort(403)
     thang = request.args.get("thang") or ngay_vn_hien_tai().strftime("%Y-%m")
     nguoi = request.args.get("nguoi", type=int)

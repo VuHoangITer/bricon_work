@@ -84,6 +84,19 @@
           <input type="checkbox" name="quan_ly_giay_to" {{ 'checked' if n.quan_ly_giay_to or n.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) }}
                  {{ 'disabled' if n.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) }} style="width:auto"> Quản lý giấy tờ nhân sự</label>
         <div class="goi-y">Cho vào Quản trị → Nhân sự → Giấy tờ: xem, tải lên, xoá hợp đồng, bàn giao, cam kết, biên bản vi phạm… của mọi nhân viên.</div>
+        {% set la_bgd = n.vai_tro in (VaiTro.ADMIN, VaiTro.SEP) %}
+        <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:10px 0 0">
+          <input type="checkbox" name="quyen_lap_bien_ban" {{ 'checked' if n.quyen_lap_bien_ban or la_bgd }}
+                 {{ 'disabled' if la_bgd }} style="width:auto"> Lập biên bản (cả công ty)</label>
+        <div class="goi-y">Lập biên bản vi phạm cho mọi nhân viên và quản lý, xem và xuất Excel toàn bộ biên bản.</div>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:10px 0 0">
+          <input type="checkbox" name="quyen_tinh_luong" {{ 'checked' if n.quyen_tinh_luong or la_bgd }}
+                 {{ 'disabled' if la_bgd }} style="width:auto"> Tính lương</label>
+        <div class="goi-y">Vào Lương &amp; thưởng: bảng lương, phiếu lương, khen thưởng, mẫu lương, xuất Excel — thấy lương của mọi người.</div>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:10px 0 0">
+          <input type="checkbox" name="quyen_cham_cong" {{ 'checked' if n.quyen_cham_cong or la_bgd }}
+                 {{ 'disabled' if la_bgd }} style="width:auto"> Xem bảng công cả công ty</label>
+        <div class="goi-y">Xem bảng công, lịch chấm công của mọi nhân viên và xuất Excel — để tính lương. Chỉ xem, không chấm bù / sửa công được.</div>
       </div>
       <div class="o-nhap"><label>Bộ phận khác (kiêm nhiệm)</label>
         <input type="hidden" name="co_bo_phan_phu" value="1">

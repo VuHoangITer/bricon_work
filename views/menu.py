@@ -140,11 +140,11 @@ def menu_chinh() -> list[dict]:
     so_bb = BienBanPhat.query.filter_by(nguoi_vi_pham_id=current_user.id, trang_thai=TrangThaiBienBan.CHO_KY).count()
     nhan_su.append(_muc("bien_ban.danh_sach", "Biên bản", bi("alert-triangle"), "Vi phạm, phạt", dem=so_bb,
                         khop=lambda: request.blueprint == "bien_ban"))
-    if la_ql:
+    if current_user.duoc_xem_bang_cong:
         nhan_su.append(_muc("attendance.bang_cong", "Bảng công", bi("bar-chart"), "Công cả bộ phận, xuất Excel",
                             khop=lambda: request.endpoint in ("attendance.bang_cong", "attendance.sua_cham_cong")
                             or request.endpoint == "attendance.cham_cong_nhan_vien"))
-    if la_sep:
+    if current_user.duoc_tinh_luong:
         nhan_su.append(_muc("luong.bang_luong", "Lương & thưởng", bi("wallet"), "Bảng lương, khen thưởng, mẫu lương",
                             khop=lambda: request.blueprint == "luong"))
     if current_user.duoc_quan_ly_giay_to:

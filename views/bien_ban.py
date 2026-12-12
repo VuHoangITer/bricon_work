@@ -35,8 +35,11 @@ bp = Blueprint("bien_ban", __name__, url_prefix="/bien-ban")
 # ---------------------------------------------------------------- quyền
 def duoc_lap_cho(nv: NguoiDung | None) -> bool:
     u = current_user
-    if nv is None or not u.la_quan_ly or nv.id == u.id or not nv.dang_hoat_dong:
+    if nv is None or not u.duoc_lap_bien_ban or nv.id == u.id or not nv.dang_hoat_dong:
         return False
+    if u.quyen_lap_bien_ban and not u.la_admin_sep:
+        # Người được tick "Lập biên bản": cả công ty, trừ Ban giám đốc/Quản trị
+        return nv.vai_tro in (VaiTro.NHAN_VIEN, VaiTro.QUAN_LY)
     if not u.trong_pham_vi(nv):
         return False
     # Quản lý bộ phận chỉ lập cho NHÂN VIÊN (không lập cho quản lý ngang cấp)
@@ -46,6 +49,8 @@ def duoc_lap_cho(nv: NguoiDung | None) -> bool:
 def duoc_xem(bb: BienBanPhat) -> bool:
     u = current_user
     if u.id in (bb.nguoi_vi_pham_id, bb.nguoi_lap_id):
+        return True
+    if u.bien_ban_toan_cty:
         return True
     return u.la_quan_ly and u.trong_pham_vi(bb.nguoi_vi_pham)
 
@@ -66,7 +71,7 @@ def duoc_ghi_khong_ky(bb: BienBanPhat) -> bool:
 def _q_pham_vi():
     u = current_user
     q = BienBanPhat.query
-    if u.la_admin_sep:
+    if u.bien_ban_toan_cty:
         return q
     if u.vai_tro == VaiTro.QUAN_LY and u.ds_bo_phan_id:
         return (q.join(NguoiDung, BienBanPhat.nguoi_vi_pham_id == NguoiDung.id)
@@ -126,7 +131,7 @@ def _bo_loc():
             q = q.filter(BienBanPhat.ngay_vi_pham >= dau, BienBanPhat.ngay_vi_pham < cuoi)
         except ValueError:
             f["thang"] = ""
-    if f["nguoi"] and current_user.la_quan_ly:
+    if f["nguoi"] and current_user.duoc_lap_bien_ban:
         q = q.filter(BienBanPhat.nguoi_vi_pham_id == f["nguoi"])
     if f["tt"] in TrangThaiBienBan.NHAN:
         q = q.filter(BienBanPhat.trang_thai == f["tt"])
@@ -149,13 +154,13 @@ def danh_sach():
             o["cho_ky"] += 1
     tong = sorted(tong_theo_nv.values(), key=lambda x: (-x["tien"], x["nv"].ho_ten))
     nhan_vien = []
-    if current_user.la_quan_ly:
+    if current_user.duoc_lap_bien_ban:
         ids = {r[0] for r in _q_pham_vi().with_entities(BienBanPhat.nguoi_vi_pham_id).distinct()}
         nhan_vien = NguoiDung.query.filter(NguoiDung.id.in_(ids)).order_by(NguoiDung.ho_ten).all() if ids else []
     tham_so = {k: v for k, v in f.items() if v}
     return render_template(
         "bien_ban_list.html", ds=ds, f=f, tham_so=tham_so, tong=tong, nhan_vien=nhan_vien,
-        TrangThaiBienBan=TrangThaiBienBan, duoc_lap=current_user.la_quan_ly,
+        TrangThaiBienBan=TrangThaiBienBan, duoc_lap=current_user.duoc_lap_bien_ban,
         tong_tien=sum(x["tien"] for x in tong), thang_nay=ngay_vn_hien_tai().strftime("%Y-%m"),
     )
 
@@ -163,7 +168,7 @@ def danh_sach():
 @bp.route("/moi", methods=["GET", "POST"])
 @login_required
 def moi():
-    if not current_user.la_quan_ly:
+    if not current_user.duoc_lap_bien_ban:
         abort(403)
     ds_loi = LoiViPham.query.filter_by(dang_dung=True).order_by(LoiViPham.ten).all()
 
@@ -326,7 +331,7 @@ def xoa(id):
 @bp.route("/xuat-excel")
 @login_required
 def xuat_excel():
-    if not current_user.la_quan_ly:
+    if not current_user.duoc_lap_bien_ban:
         abort(403)
     f, q = _bo_loc()
     wb = Workbook()

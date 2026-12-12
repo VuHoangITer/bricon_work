@@ -28,7 +28,7 @@ _TRANG_CA_NHAN = ("luong.cua_toi",)
 def _chi_admin_sep():
     if request.endpoint in _TRANG_CA_NHAN:
         return None
-    if not current_user.la_admin_sep:
+    if not current_user.duoc_tinh_luong:
         abort(403)
 
 

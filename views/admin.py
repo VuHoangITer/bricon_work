@@ -304,6 +304,9 @@ def luu_nhan_vien():
     if "co_quyen_nap_ai" in request.form:  # chỉ trang chi tiết có ô này
         nd.nap_kien_thuc_ai = request.form.get("nap_kien_thuc_ai") == "on"
         nd.quan_ly_giay_to = request.form.get("quan_ly_giay_to") == "on"
+        nd.quyen_lap_bien_ban = request.form.get("quyen_lap_bien_ban") == "on"
+        nd.quyen_tinh_luong = request.form.get("quyen_tinh_luong") == "on"
+        nd.quyen_cham_cong = request.form.get("quyen_cham_cong") == "on"
     if "ngay_vao_lam" in request.form:
         nd.ngay_vao_lam = _doc_ngay("ngay_vao_lam")
     if "ngay_sinh" in request.form:

@@ -132,7 +132,7 @@
 
 {% if xem_nv %}
 <a class="nut nut--phu nut--rong" href="{{ url_for('attendance.bang_cong', thang=dau_thang.strftime('%Y-%m'), nguoi=nv.id) }}">{{ bi('bar-chart') }} Xem bảng công chi tiết tháng này</a>
-{% elif current_user.la_quan_ly %}
+{% elif current_user.duoc_xem_bang_cong %}
 <a class="nut nut--phu nut--rong" href="{{ url_for('attendance.bang_cong') }}">{{ bi('bar-chart') }} Xem bảng công cả bộ phận</a>
 {% endif %}
 {% endblock %}
