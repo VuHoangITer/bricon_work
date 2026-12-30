@@ -5,7 +5,8 @@
    ở /cong-viec/ke-hoach, cho hôm nay hoặc cả tuần; mỗi dòng thành 1 công việc
    của đúng ngày đó. Đầu tuần thì hỏi luôn cả tuần. Nhóm Quản lý nhận từng
    kế hoạch kèm đánh giá, và mỗi ngày 1 bảng so sánh khối lượng theo phòng ban.
-2. CUỐI NGÀY — mọi Nhân viên và Quản lý bộ phận có 1 việc "Báo cáo cuối ngày",
+2. CUỐI NGÀY — mọi Nhân viên và Quản lý bộ phận, trừ người có việc định kỳ
+   (kho), có 1 việc "Báo cáo cuối ngày",
    nộp file Word như bình thường, bot đọc cả chữ lẫn ảnh rồi chấm.
 
 Bật/tắt và đặt giờ ở Thiết lập → AI.
@@ -457,7 +458,8 @@ def tao_bao_cao(bay_gio: datetime) -> int:
         CongViec.nguon == NguonViec.BAO_CAO, CongViec.han >= dau, CongViec.han < dau + timedelta(days=1))}
     moi = []
     for nv in _dang_lam_hom_nay(bay_gio, _PHAI_BAO):
-        giao = _nguoi_giao(nv) if nv.id not in da_co else None
+        # Đã có việc định kỳ chấm từng việc (kho) thì khỏi báo cáo thêm
+        giao = _nguoi_giao(nv) if nv.id not in da_co and not co_viec_dinh_ky(nv) else None
         if giao:
             # Giao thẳng, không xếp hàng: còn việc dở vẫn phải báo cáo đúng giờ
             v = CongViec(tieu_de=TEN_BAO_CAO, mo_ta=_YEU_CAU_BAO_CAO.format(ngay=bay_gio),
