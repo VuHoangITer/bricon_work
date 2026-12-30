@@ -297,7 +297,7 @@ HUONG_DAN_CHAM_BAO_CAO = (
     "- Đối chiếu với viec_trong_he_thong: việc chưa xong ở đó mà báo cáo không nhắc tới thì nêu ra. Danh sách rỗng thì bỏ "
     "qua, không trừ điểm.\n"
     "- Đủ lịch, kết quả, việc tồn và bằng chứng = 3 sao. Thêm số liệu cụ thể và kế hoạch xử lý việc tồn = 4 sao. Có chỉ "
-    "tiêu chính bỏ hẳn mà không nêu lý do thì tối đa 3 sao.\n"
+    "tiêu chính bỏ hẳn mà không nêu lý do và khi nào làm tiếp thì tối đa 2 sao.\n"
     "- nhan_xet được dài tới 5 câu.")
 
 

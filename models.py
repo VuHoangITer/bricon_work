@@ -997,6 +997,9 @@ class TinNhanZalo(db.Model):
     nguoi_dung_id = db.Column(db.Integer, db.ForeignKey("nguoi_dung.id", ondelete="CASCADE"), index=True)
     tu_bot = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     noi_dung = db.Column(db.Text, nullable=False)
+    tep_url = db.Column(db.Text)          # link tải của Zalo, sống ngắn
+    tep_ten = db.Column(db.String(255))   # tên gốc; None = tin không kèm tệp
+    tep_luu = db.Column(db.String(255))   # bản đã tải về, tự xoá sau 2 ngày
     tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai, index=True)
 
     nguoi_dung = db.relationship("NguoiDung")

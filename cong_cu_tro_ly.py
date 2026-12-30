@@ -278,6 +278,11 @@ def ghi_nho(nd, noi_dung=None, loai=None, chi_quan_ly=None, **_):
     return {"ket_qua": "Đã nhớ." if duyet_luon else "Đã ghi lại, chờ Ban giám đốc duyệt rồi mới dùng."}
 
 
+def xem_tep(nd, ma_tep=None, **_):
+    from bot_zalo import xem_tep as mo
+    return mo(nd, ma_tep)
+
+
 def bao_chua_biet(nd, cau_hoi=None, **_):
     cau_hoi = _cat(cau_hoi, 500)
     if len(cau_hoi) < 5:
@@ -334,6 +339,8 @@ _KHAI_BAO = [
          "gio_han": {"type": "string", "description": "Giờ phải xong HH:MM; họ không nói thì bỏ trống"},
          "mo_ta": {"type": "string", "description": "Chi tiết thêm nếu họ có nói"}},
          "required": ["tieu_de", "ngay"]}}, "Mỗi việc của mỗi ngày là 1 phần tử")}),
+    (xem_tep, "Mở tệp hoặc ảnh người dùng gửi trong cuộc trò chuyện Zalo này để đọc, đánh giá, tóm tắt.",
+     {"ma_tep": ("integer", "Mã trong danh sách TỆP GẦN ĐÂY")}),
     (bao_chua_biet, "Gọi khi được hỏi về công ty/quy trình/sản phẩm mà không có dữ liệu để trả lời, để sếp bổ sung.",
      {"cau_hoi": ("string", "Câu hỏi, viết gọn và đầy đủ")}),
     (nhan_sep, "Chuyển lời tới nhóm Quản lý khi nhân viên báo vướng mắc cần sếp xử lý, hoặc nhờ nhắn sếp. Nếu họ "

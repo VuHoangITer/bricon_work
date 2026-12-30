@@ -580,6 +580,8 @@ def create_app(config_class=Config):
         dau_hom_nay = datetime.combine(ngay_vn_hien_tai(), datetime.min.time())
         from models import TinNhanZalo
         TinNhanZalo.query.filter(TinNhanZalo.tao_luc < dau_hom_nay - timedelta(days=30)).delete()
+        import bot_zalo
+        bot_zalo.don_tep_cu()
         so_xoa = LogZalo.query.filter(LogZalo.tao_luc < dau_hom_nay).delete()
         db.session.commit()
         click.echo(f"Đã xoá {so_xoa} log Zalo cũ hơn hôm nay.")
