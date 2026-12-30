@@ -49,6 +49,31 @@
       {% endfor %}
       {% endif %}
     </nav>
+    <script>
+    /* Giữ vị trí cuộn của menu khi chuyển trang. Đặt ngay sau menu để cuộn
+       xong trước khi trang hiện ra, không bị giật. */
+    (function () {
+      var nav = document.querySelector('.side-nav'), KHOA = 'menu-cuon', daCuon = false;
+      function dat() {
+        try { nav.scrollTop = parseFloat(sessionStorage.getItem(KHOA)) || 0; } catch (e) {}
+        // Mục đang mở nằm ngoài tầm nhìn (VD vào từ link trong trang) -> cuộn vừa đủ để thấy
+        var mo = nav.querySelector('.side-link.active');
+        if (!mo) return;
+        var k = nav.getBoundingClientRect(), m = mo.getBoundingClientRect();
+        if (m.top < k.top) nav.scrollTop -= k.top - m.top + 12;
+        else if (m.bottom > k.bottom) nav.scrollTop += m.bottom - k.bottom + 12;
+      }
+      function luu() { try { sessionStorage.setItem(KHOA, nav.scrollTop); } catch (e) {} }
+      dat();
+      // Font chữ tải xong làm menu cao thêm chút -> đặt lại, trừ khi người dùng đã tự cuộn
+      ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (s) {
+        nav.addEventListener(s, function () { daCuon = true; }, { passive: true });
+      });
+      window.addEventListener('load', function () { if (!daCuon) dat(); });
+      nav.addEventListener('click', luu);
+      window.addEventListener('pagehide', luu);
+    })();
+    </script>
   </aside>
 
   <div class="sidebar-backdrop" data-sidebar-close></div>

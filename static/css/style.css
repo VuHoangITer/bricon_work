@@ -98,7 +98,7 @@ h3 { margin-bottom: 6px; font-size: .9rem; font-weight: 700; }
 .brand-copy strong { letter-spacing:.1em; font-size:.86rem; font-weight:700; }
 .brand-copy small { color:#6f6e69; font-size:.58rem; letter-spacing:.13em; margin-top:4px; }
 .sidebar-close { display:none; border:0; background:transparent; color:#f2f2f0; font-size:1.6rem; line-height:1; cursor:pointer; }
-.side-nav { padding: 16px 10px; overflow-y:auto; }
+.side-nav { padding: 16px 10px; overflow-y:auto; overflow-anchor:none; }
 .side-nav-label { padding: 4px 10px 8px; font-size:.63rem; color:#68675f; font-weight:700; text-transform:uppercase; letter-spacing:.12em; }
 .side-nav-label--spaced { margin-top:18px; }
 .side-link { display:flex; align-items:center; gap:11px; min-height:38px; padding:8px 10px; margin-bottom:2px; border-radius:8px; color:#b3b2ac; font-weight:500; font-size:.87rem; border-left:2px solid transparent; transition:.14s ease; }
