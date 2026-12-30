@@ -77,6 +77,10 @@
   </div>
 </div>
 
+{% if so_cho_luot %}
+<div class="cho-luot">{{ bi('hourglass', 'ic--sm') }} <span>{{ "Còn" if la_minh else nd.ho_ten ~ " còn" }} <b>{{ so_cho_luot }} việc</b> chờ tới lượt. Nộp xong việc đang làm, bot giao việc tiếp theo.</span></div>
+{% endif %}
+
 {# ---------------- Việc theo ngày ---------------- #}
 {% set o_chon = o_ngay|selectattr('ngay', 'equalto', ngay_chon)|first %}
 {% set viec_ngay = o_chon.viec if o_chon else [] %}

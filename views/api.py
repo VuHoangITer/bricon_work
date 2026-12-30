@@ -8,8 +8,9 @@ from functools import wraps
 from flask import Blueprint, current_app, jsonify, request
 
 import services
+import tu_dong_viec
 from extensions import db
-from models import ChamCong, CongViec, NguoiDung, TrangThai, VaiTro, gio_vn_hien_tai, ngay_vn_hien_tai
+from models import ChamCong, CongViec, DoUuTien, NguoiDung, TrangThai, VaiTro, gio_vn_hien_tai, ngay_vn_hien_tai
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
 
@@ -102,7 +103,7 @@ def api_cong_viec_chi_tiet(ma):
     data = _viec_json(v)
     data["danh_gia"] = [
         {"lan_gui": d.lan_gui, "ket_qua": d.ket_qua, "so_sao": d.so_sao,
-         "ghi_chu": d.ghi_chu, "nguoi_danh_gia": d.nguoi_danh_gia.ho_ten,
+         "ghi_chu": d.ghi_chu, "nguoi_danh_gia": d.ten_nguoi_cham,
          "tao_luc": d.tao_luc.isoformat()}
         for d in v.danh_gia
     ]
@@ -136,13 +137,16 @@ def api_tao_cong_viec():
 
     v = CongViec(tieu_de=d["tieu_de"].strip(), mo_ta=d.get("mo_ta"), han=han,
                  nguoi_giao_id=nguoi_giao.id, nguoi_nhan_id=nguoi_nhan.id,
-                 trang_thai=TrangThai.MOI)
+                 trang_thai=(tu_dong_viec.trang_thai_khi_giao(DoUuTien.THUONG) if d.get("gui_zalo", True)
+                             else TrangThai.MOI))
     db.session.add(v)
     db.session.flush()
     services.gan_ma(v)
     db.session.commit()
 
-    if d.get("gui_zalo", True):
+    if v.trang_thai == TrangThai.XEP_HANG:
+        tu_dong_viec.giao_viec_ke_tiep_nen(v.nguoi_nhan_id)
+    elif d.get("gui_zalo", True):
         services.bao_giao_viec(v)
         db.session.commit()
     return jsonify({"ok": True, "data": _viec_json(v)}), 201

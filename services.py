@@ -1037,7 +1037,8 @@ def _han_str(viec: CongViec) -> str:
 _DO_DAI_MO_TA_TOI_DA_ZALO = 500  # Zalo giới hạn độ dài tin — cắt bớt mô tả quá dài, đủ đọc lướt
 
 
-def bao_giao_viec(viec: CongViec):
+def bao_giao_viec(viec: CongViec, so_cho: int = 0):
+    """so_cho: số việc còn chờ tới lượt, để nhân viên biết còn bao nhiêu."""
     mo_ta = (viec.mo_ta or "").strip()
     dong_mo_ta = ""
     if mo_ta:
@@ -1051,6 +1052,8 @@ def bao_giao_viec(viec: CongViec):
         f"{dong_mo_ta}\n"
         f"Bấm vào xem chi tiết và gửi đối chứng:\n{viec.link}"
     )
+    if so_cho:
+        nd += f"\n\n⏭ Còn {so_cho} việc chờ tới lượt. Nộp xong việc này là bot giao việc tiếp theo."
     gui_cho_nhan_vien(viec.nguoi_nhan, nd, viec)
 
     # Gửi kèm luôn ẢNH THẬT qua Zalo (sendPhoto) ngay sau tin nhắn chính,
@@ -1447,6 +1450,9 @@ def noi_dung_bao_cao_chieu(hom_nay: date | None = None) -> str:
             dong.append(f"• 🟡 Chờ duyệt: {len(cho_duyet_hn)}")
         if dang_lam:
             dong.append(f"• ⏳ Chưa tới hạn/đang làm: {len(dang_lam)}")
+        cho_luot = sum(v.trang_thai == TrangThai.XEP_HANG for v in viec_hn)
+        if cho_luot:
+            dong.append(f"• ⏭ Chờ tới lượt: {cho_luot}")
         if khong_nop:
             dong.append(f"• 🔴 0★ – không nộp ({len(khong_nop)}):")
             for v in khong_nop[:5]:
@@ -1572,6 +1578,7 @@ def _tom_tat_ket_qua(viec: list[CongViec]) -> str | None:
     khong = [v for v in viec if v.trang_thai == TrangThai.HOAN_THANH and v.so_sao_cuoi == 0]
     cho = [v for v in viec if v.trang_thai == TrangThai.CHO_DUYET]
     con = [v for v in viec if v.trang_thai in TrangThai.CHUA_XONG]
+    cho_luot = sum(v.trang_thai == TrangThai.XEP_HANG for v in viec)
     phan = []
     if dat:
         phan.append(f"✅ {len(dat)} đạt (TB {sum(v.so_sao_cuoi for v in dat) / len(dat):.1f}★)")
@@ -1579,6 +1586,8 @@ def _tom_tat_ket_qua(viec: list[CongViec]) -> str | None:
         phan.append(f"🟡 {len(cho)} chờ duyệt")
     if con:
         phan.append(f"⏳ {len(con)} đang làm")
+    if cho_luot:
+        phan.append(f"⏭ {cho_luot} chờ tới lượt")
     if khong:
         phan.append(f"🔴 {len(khong)} bị 0★")
     return f"{len(viec)} việc – " + " · ".join(phan)
@@ -1657,6 +1666,10 @@ def _noi_dung_ban_tin_ca_nhan(nv: NguoiDung, buoi: str) -> str:
                 dong.append(f"… và {len(can_lam) - 6} việc khác → {base}/viec")
         else:
             dong.append("📅 Hôm nay chưa có việc nào tới hạn.")
+        from tu_dong_viec import so_viec_cho_luot
+        so_cho = so_viec_cho_luot(nv.id)
+        if so_cho:
+            dong.append(f"⏭ Còn {so_cho} việc chờ tới lượt — nộp xong việc đang làm, bot giao tiếp.")
         dong.append("")
 
         if lam_lai:
@@ -1704,16 +1717,20 @@ def _noi_dung_ban_tin_ca_nhan(nv: NguoiDung, buoi: str) -> str:
         ngay_sau = _ngay_lam_viec_sau(hom_nay)
         viec_mai = (CongViec.query.filter(
             CongViec.nguoi_nhan_id == nv.id, dieu_kien_viec_trong_ngay(ngay_sau),
-            CongViec.trang_thai.in_(TrangThai.CHUA_XONG)).all())
+            CongViec.trang_thai.in_(TrangThai.CHUA_XONG + (TrangThai.XEP_HANG,))).all())
         viec_mai.sort(key=lambda v: (_thu_tu_uu_tien(v), v.han is None, v.han))
         nhan_mai = "Ngày mai" if ngay_sau == hom_nay + timedelta(days=1) else f"{['Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy','Chủ Nhật'][ngay_sau.weekday()]} {ngay_sau:%d/%m}"
+        cho_mai = sum(v.trang_thai == TrangThai.XEP_HANG for v in viec_mai)
+        viec_mai = [v for v in viec_mai if v.trang_thai != TrangThai.XEP_HANG]
         if viec_mai:
             dong.append(f"📅 {nhan_mai} ({len(viec_mai)}):")
             dong += [_dong_viec_ban_tin(i, v, kem_link=False) for i, v in enumerate(viec_mai[:6], 1)]
             if len(viec_mai) > 6:
                 dong.append(f"… và {len(viec_mai) - 6} việc khác")
-        else:
+        elif not cho_mai:
             dong.append(f"📅 {nhan_mai}: chưa có việc nào được giao.")
+        if cho_mai:
+            dong.append(f"⏭ {nhan_mai} có {cho_mai} việc xếp hàng, bot sẽ giao lần lượt.")
 
     # ---- KPI tháng này ------------------------------------------------------
     bang_kpi = tinh_kpi(hom_nay.replace(day=1), hom_nay, nv.id)
@@ -1834,16 +1851,33 @@ def gui_ban_tin_chieu() -> int:
     return len(ds)
 
 
-def bao_gui_doi_chung(viec: CongViec, so_file: int):
+def bao_gui_doi_chung(viec: CongViec, so_file: int, ly_do_bot: str | None = None):
     """Báo cho người giao việc khi nhân viên vừa nộp đối chứng."""
     lan = f" (lần {viec.lan_gui})" if viec.lan_gui > 1 else ""
     nd = (
         f"✅ {viec.nguoi_nhan.ho_ten} đã gửi đối chứng{lan}\n\n"
         f"[{viec.ma}] {viec.tieu_de}\n"
-        f"Số tệp đính kèm: {so_file}\n\n"
-        f"Vào xem và đánh giá:\n{viec.link}"
+        f"Số tệp đính kèm: {so_file}\n"
+        + (f"🤖 Bot chưa tự chấm được: {ly_do_bot}\n" if ly_do_bot else "") +
+        f"\nVào xem và đánh giá:\n{viec.link}"
     )
     gui_cho_nhan_vien(viec.nguoi_giao, nd, viec)
+
+
+def bao_bot_cham(viec: CongViec, dg: DanhGia):
+    """Bot vừa tự chấm: báo nhân viên, nhóm Quản lý và người giao việc."""
+    diem = f"{'⭐' * dg.so_sao} ({dg.so_sao}/5) - {MucSao.nhan(dg.so_sao)}"
+    gui_cho_nhan_vien(viec.nguoi_nhan,
+                      f"🤖 Bot đã chấm công việc của bạn\n\n[{viec.ma}] {viec.tieu_de}\n"
+                      f"Đánh giá: {diem}\nNhận xét: {dg.ghi_chu}\n\nXem lại:\n{viec.link}", viec)
+    nd = (f"🤖 Bot đã chấm: {viec.nguoi_nhan.ho_ten}\n\n[{viec.ma}] {viec.tieu_de}\n"
+          f"Đánh giá: {diem}\nNhận xét: {dg.ghi_chu}\n\n"
+          f"Xem ảnh, sửa sao hoặc yêu cầu làm lại:\n{viec.link}")
+    gui_nhom_ql(nd, viec)
+    giao = viec.nguoi_giao
+    if giao and giao.zalo_group_id and giao.zalo_group_id not in (
+            current_app.config["ZALO_GROUP_QL"], viec.nguoi_nhan.zalo_group_id):
+        gui_cho_nhan_vien(giao, nd, viec)
 
 
 def bao_da_duyet(viec: CongViec, dg: DanhGia):
@@ -2162,7 +2196,7 @@ def tinh_kpi(tu_ngay: date, den_ngay: date, nguoi_dung_id: int | None = None) ->
         CongViec.han.isnot(None),
         CongViec.han >= dau,
         CongViec.han <= cuoi,
-        CongViec.trang_thai.notin_((TrangThai.HOAN_THANH, TrangThai.HUY)),
+        CongViec.trang_thai.notin_((TrangThai.HOAN_THANH, TrangThai.HUY, TrangThai.XEP_HANG)),
     )
     if nguoi_dung_id:
         q_xong = q_xong.filter(CongViec.nguoi_nhan_id == nguoi_dung_id)
@@ -3067,6 +3101,7 @@ def tao_viec_dinh_ky(ngay: date | None = None, gui_zalo_bao: bool = True) -> dic
     rơi vào buổi đó (hạn trước 12:00 = sáng)."""
     from models import BuoiNghi, NguonViec, TrangThai, ViecDinhKy, XinNghi
     ngay = ngay or ngay_vn_hien_tai()
+    from tu_dong_viec import bat_giao_lan_luot, giao_viec_ke_tiep, trang_thai_khi_giao
     kq = {"ngay": ngay, "so_viec": 0, "so_nguoi": 0, "bo_qua": "", "qua_gio": 0}
     bay_gio = gio_vn_hien_tai()
     if la_ngay_nghi(ngay):
@@ -3111,7 +3146,7 @@ def tao_viec_dinh_ky(ngay: date | None = None, gui_zalo_bao: bool = True) -> dic
             if not giao:
                 continue
             v = CongViec(tieu_de=m.tieu_de, mo_ta=mo_ta_tu_mau(m), han=han, do_uu_tien="thap",
-                         nguoi_giao_id=giao.id, nguoi_nhan_id=nv.id, trang_thai=TrangThai.MOI,
+                         nguoi_giao_id=giao.id, nguoi_nhan_id=nv.id, trang_thai=trang_thai_khi_giao("thap"),
                          viec_dinh_ky_id=m.id, nguon=NguonViec.HANG_NGAY)
             db.session.add(v)
             theo_nguoi.setdefault(nv.id, []).append(v)
@@ -3122,7 +3157,10 @@ def tao_viec_dinh_ky(ngay: date | None = None, gui_zalo_bao: bool = True) -> dic
     db.session.commit()
     kq["so_viec"] = sum(len(x) for x in theo_nguoi.values())
     kq["so_nguoi"] = len(theo_nguoi)
-    if gui_zalo_bao:
+    if bat_giao_lan_luot():
+        for nid in theo_nguoi:
+            giao_viec_ke_tiep(nid)  # nhắn việc đầu tiên, các việc sau chờ tới lượt
+    elif gui_zalo_bao:
         base = current_app.config["BASE_URL"]
         for nid, ds in theo_nguoi.items():
             nv = db.session.get(NguoiDung, nid)

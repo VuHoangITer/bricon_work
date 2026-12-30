@@ -530,10 +530,13 @@ def create_app(config_class=Config):
         cũng đã được tự đóng ngay mỗi khi có ai mở trang công việc trong
         lúc dùng app."""
         import services
+        import tu_dong_viec
         if services.la_hom_nay_nghi():
+            tu_dong_viec.chay_dinh_ky()  # ngày nghỉ không giao việc, chỉ chấm nốt lượt bị đứt
             click.echo("Ngày nghỉ (Chủ nhật/lễ), bỏ qua — không tự đóng việc quá hạn hôm nay.")
             return
         da_dong = services.dong_cac_viec_qua_han()
+        tu_dong_viec.chay_dinh_ky()  # giao việc tới lượt cho người đang rảnh
         click.echo(f"Đã tự động đóng {len(da_dong)} việc quá hạn.")
 
     @app.cli.command("tach-ghi-chu-nop-cu")

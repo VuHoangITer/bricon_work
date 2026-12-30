@@ -627,6 +627,11 @@ def _trang_thiet_lap(muc: str):
                            nhom_ql_mac_dinh=current_app.config["ZALO_GROUP_QL"],
                            ds=ds_bot,
                            nv_theo_bot=nv_theo_bot,
+                           ai_tu_cham=services.lay_cai_dat("ai_tu_cham", "1") == "1",
+                           giao_tung_viec=services.lay_cai_dat("giao_tung_viec", "1") == "1",
+                           model_ai=current_app.config["OPENAI_MODEL"],
+                           model_tro_ly=(current_app.config["OPENAI_MODEL_TRO_LY"]
+                                         or current_app.config["OPENAI_MODEL"]),
                            openai_api_key=services.lay_cai_dat("openai_api_key"),
                            gh_cau_hoi=services.lay_cai_dat(
                                "tro_ly_gioi_han_cau_hoi_ngay",
@@ -715,6 +720,20 @@ def luu_cai_dat_ai():
     services.dat_cai_dat("openai_api_key", key)
     db.session.commit()
     flash("Đã lưu API key AI." if key else "Đã xoá API key AI.", "success")
+    return redirect(url_for("admin.thiet_lap_ai"))
+
+
+@bp.route("/thiet-lap/bot-cong-viec", methods=["POST"])
+@chi_admin
+def luu_bot_cong_viec():
+    """Bật/tắt bot tự chấm sao và giao từng việc một."""
+    import tu_dong_viec
+    giao = request.form.get("giao_tung_viec") == "on"
+    services.dat_cai_dat("ai_tu_cham", "1" if request.form.get("ai_tu_cham") == "on" else "0")
+    services.dat_cai_dat("giao_tung_viec", "1" if giao else "0")
+    db.session.commit()
+    so = 0 if giao else tu_dong_viec.tha_het_hang_cho()
+    flash("Đã lưu cài đặt bot công việc." + (f" {so} việc đang chờ đã được giao hết." if so else ""), "success")
     return redirect(url_for("admin.thiet_lap_ai"))
 
 

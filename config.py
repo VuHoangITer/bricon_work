@@ -38,7 +38,7 @@ class Config:
     # là đủ). OPENAI_MODEL_TRO_LY riêng cho trợ lý chat — nếu không set thì
     # dùng lại OPENAI_MODEL; nên đặt model mạnh hơn ở đây vì trợ lý phải
     # đọc ngữ cảnh dài (mô tả chức vụ, KPI, chấm công...) mà không bị rối.
-    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.2-sol")
     OPENAI_MODEL_TRO_LY = os.getenv("OPENAI_MODEL_TRO_LY", "")
 
     UPLOAD_ROOT = os.getenv("UPLOAD_ROOT", "/tmp/bricon-uploads")

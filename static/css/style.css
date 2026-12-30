@@ -299,6 +299,12 @@ button.stat-card { appearance:none; -webkit-appearance:none; font:inherit; curso
 .nhan[data-tt="lam_lai"]{color:#a8382f; background:#fcebe9;}
 .nhan[data-tt="hoan_thanh"]{color:#286840; background:#e7f5ec;}
 .nhan[data-tt="huy"]{color:var(--muc-nhat); background:#f3f2ee;}
+.nhan[data-tt="xep_hang"]{color:#5d5a86; background:#eeedf7;}
+.cho-luot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#eeedf7;color:#46436e;font-size:.85rem}
+.cho-luot > span{flex:1 1 200px}
+.bot-tuy-chon{display:flex;gap:10px;align-items:flex-start;margin-bottom:14px;cursor:pointer}
+.bot-tuy-chon input{flex:0 0 auto;width:18px;height:18px;margin-top:2px}
+.bot-tuy-chon small{display:block;font-weight:400;color:var(--muc-mo);font-size:.8rem;margin-top:2px}
 .nhan[data-tt="moi"]{color:var(--muc-mo); background:#f2f0ec;}
 
 /* BUTTONS */

@@ -10,6 +10,7 @@ from sqlalchemy import case
 
 import dich_vu_ai
 import services
+import tu_dong_viec
 from extensions import db
 from models import (BuoiNghi, AnhDanhGia, AnhSanPhamAI, AnhYeuCau, ChucVu, CongViec, DanhGia, DinhKem,
                     DoUuTien, GhiChuNop, LoaiDinhKem, MucSao, NgayNghiLe, NguoiDung, TrangThai, VaiTro,
@@ -47,6 +48,7 @@ def _tu_dong_dong_viec_qua_han():
     (có lúc chậm/timeout) không làm chậm trang của người đang chuyển tab."""
     if current_user.is_authenticated:
         services.dong_cac_viec_qua_han_khong_cho()
+        tu_dong_viec.chay_dinh_ky_nen()
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +239,7 @@ def dashboard():
         loi_chao_phu=loi_chao_phu,
         chao_mung_icon=chao_mung_icon,
         hom_nay_hien_thi=f"{_THU_TRONG_TUAN[hom_nay.weekday()]}, {hom_nay:%d/%m/%Y}",
+        so_cho_luot=0 if current_user.la_admin_sep else tu_dong_viec.so_viec_cho_luot(current_user.id),
         gioi_han_tro_ly=dich_vu_ai.trang_thai_gioi_han_tro_ly(current_user),
     )
 
@@ -285,6 +288,8 @@ def danh_sach():
         except ValueError:
             den_ngay_raw = ""
 
+    if trang_thai == TrangThai.XEP_HANG and not current_user.la_quan_ly:
+        trang_thai = ""  # nhân viên chỉ biết còn bao nhiêu việc chờ, không xem trước
     che_do_3_cot = trang_thai in ("", "dang_mo")
     from views.menu import _so_viec_can_lam, _so_viec_doi_duyet, _so_viec_can_duyet
     ngu_canh_chung = dict(
@@ -294,6 +299,7 @@ def danh_sach():
         so_can_lam=0 if current_user.la_admin_sep else _so_viec_can_lam(),
         so_doi_duyet=0 if current_user.la_admin_sep else _so_viec_doi_duyet(),
         so_can_duyet=_so_viec_can_duyet() if current_user.la_quan_ly else 0,
+        so_cho_luot=0 if current_user.la_admin_sep else tu_dong_viec.so_viec_cho_luot(current_user.id),
     )
 
     if che_do_3_cot:
@@ -492,7 +498,7 @@ def giao_viec():
                     tieu_de=tieu_de, mo_ta=mo_ta, han=h, ngay_bat_dau=ngay_bat_dau,
                     do_uu_tien=uu_tien,
                     nguoi_giao_id=current_user.id, nguoi_nhan_id=nv.id,
-                    trang_thai=TrangThai.MOI,
+                    trang_thai=tu_dong_viec.trang_thai_khi_giao(uu_tien),
                 )
                 db.session.add(v)
                 tao.append(v)
@@ -547,7 +553,7 @@ def giao_viec():
                     tieu_de=tieu_de_i, mo_ta=mo_ta_i, han=han_i,
                     ngay_bat_dau=ngay_bat_dau_i, do_uu_tien=uu_tien_i,
                     nguoi_giao_id=current_user.id, nguoi_nhan_id=nv.id,
-                    trang_thai=TrangThai.MOI,
+                    trang_thai=tu_dong_viec.trang_thai_khi_giao(uu_tien_i),
                 )
                 db.session.add(v)
                 tao_i.append(v)
@@ -585,15 +591,25 @@ def giao_viec():
                 services.bao_giao_viec_hang_ngay(nv, tieu_de, ngay_dau, ngay_cuoi, gio_han, so_luong)
         else:
             for v in tao:
-                services.bao_giao_viec(v)
+                if v.trang_thai == TrangThai.MOI:
+                    services.bao_giao_viec(v)
 
         for nhom in tao_them_theo_khoi:
             for v in nhom:
-                services.bao_giao_viec(v)
+                if v.trang_thai == TrangThai.MOI:
+                    services.bao_giao_viec(v)
 
         db.session.commit()         # lưu log zalo
 
-        if tao_them_theo_khoi:
+        # Việc xếp hàng: ai đang rảnh thì bot giao luôn việc đầu, còn lại
+        # nộp xong việc này mới giao việc kia.
+        xep_hang = [v.nguoi_nhan_id for v in tat_ca if v.trang_thai == TrangThai.XEP_HANG]
+        tu_dong_viec.giao_viec_ke_tiep_nen(*xep_hang)
+
+        if xep_hang:
+            flash(f"Đã tạo {len(tat_ca)} việc. Bot giao lần lượt qua Zalo: nhân viên nộp xong việc này "
+                  f"mới nhận việc tiếp theo.", "success")
+        elif tao_them_theo_khoi:
             flash(f"Đã giao tổng cộng {len(tat_ca)} việc thuộc "
                   f"{1 + len(tao_them_theo_khoi)} loại công việc khác nhau, "
                   f"đã gửi thông báo Zalo.", "success")
@@ -615,6 +631,11 @@ def chi_tiet(viec_id):
     viec = db.session.get(CongViec, viec_id) or abort(404)
     if not current_user.duoc_xem_viec(viec):
         abort(403)
+
+    if (viec.trang_thai == TrangThai.XEP_HANG and viec.nguoi_nhan_id == current_user.id
+            and not current_user.la_quan_ly):
+        flash("Việc này chưa tới lượt. Nộp xong việc đang làm, bot sẽ giao cho bạn.", "info")
+        return redirect(url_for("tasks.danh_sach", xem="can_lam"))
 
     # Nhân viên mở lần đầu -> chuyển sang Đang làm
     if (viec.nguoi_nhan_id == current_user.id
@@ -664,6 +685,7 @@ def gui_doi_chung(viec_id):
         so_luu += 1
 
     viec.trang_thai = TrangThai.CHO_DUYET
+    viec.ai_cham = None
     viec.gui_doi_chung_luc = gio_vn_hien_tai()
     if ghi_chu:
         db.session.add(GhiChuNop(
@@ -671,10 +693,10 @@ def gui_doi_chung(viec_id):
         ))
     db.session.commit()
 
-    services.bao_gui_doi_chung(viec, so_luu)
-    db.session.commit()
-
-    flash("Đã gửi đối chứng. Sếp sẽ nhận được thông báo Zalo.", "success")
+    if tu_dong_viec.sau_khi_nop(viec, so_luu):
+        flash("Đã nộp. Bot đang chấm, kết quả sẽ báo qua Zalo trong ít phút.", "success")
+    else:
+        flash("Đã gửi đối chứng. Sếp sẽ nhận được thông báo Zalo.", "success")
     return redirect(url_for("tasks.chi_tiet", viec_id=viec.id))
 
 
@@ -807,16 +829,33 @@ def huy_viec(viec_id):
     viec = db.session.get(CongViec, viec_id) or abort(404)
     if not current_user.duoc_duyet_viec(viec):
         abort(403)
+    da_giao = viec.trang_thai != TrangThai.XEP_HANG  # chưa tới lượt thì nhân viên chưa biết, khỏi báo
     viec.trang_thai = TrangThai.HUY
     db.session.commit()
-    services.gui_cho_nhan_vien(
-        viec.nguoi_nhan,
-        f"🚫 Công việc [{viec.ma}] {viec.tieu_de} đã được huỷ bởi "
-        f"{current_user.ho_ten}. Bạn không cần làm nữa.",
-        viec,
-    )
+    if da_giao:
+        services.gui_cho_nhan_vien(
+            viec.nguoi_nhan,
+            f"🚫 Công việc [{viec.ma}] {viec.tieu_de} đã được huỷ bởi "
+            f"{current_user.ho_ten}. Bạn không cần làm nữa.",
+            viec,
+        )
+        tu_dong_viec.giao_viec_ke_tiep_nen(viec.nguoi_nhan_id)
     db.session.commit()
     flash("Đã huỷ công việc.", "info")
+    return redirect(url_for("tasks.chi_tiet", viec_id=viec.id))
+
+
+@bp.route("/viec/<int:viec_id>/giao-ngay", methods=["POST"])
+@login_required
+def giao_ngay(viec_id):
+    """Giao luôn 1 việc đang chờ tới lượt, không đợi nhân viên nộp việc trước."""
+    viec = db.session.get(CongViec, viec_id) or abort(404)
+    if not current_user.duoc_duyet_viec(viec):
+        abort(403)
+    if tu_dong_viec.giao_ngay(viec):
+        flash(f"Đã giao ngay cho {viec.nguoi_nhan.ho_ten} và báo Zalo.", "success")
+    else:
+        flash("Việc này đã được giao rồi.", "info")
     return redirect(url_for("tasks.chi_tiet", viec_id=viec.id))
 
 
@@ -830,14 +869,19 @@ def mo_lai_viec(viec_id):
     viec = db.session.get(CongViec, viec_id) or abort(404)
     if not current_user.duoc_mo_lai_viec(viec):
         abort(403)
-    if not (viec.trang_thai == TrangThai.HOAN_THANH and viec.so_sao_cuoi == 0):
-        flash("Chỉ mở lại được việc đã bị hệ thống tự động đóng (0 sao).", "error")
+    ly_do = (request.form.get("ly_do") or "").strip()
+    bot_cham = viec.bot_da_cham and current_user.duoc_duyet_viec(viec)
+    if not bot_cham and not (viec.trang_thai == TrangThai.HOAN_THANH and viec.so_sao_cuoi == 0):
+        flash("Chỉ mở lại được việc do hệ thống tự đóng (0 sao) hoặc do bot chấm.", "error")
+        return redirect(url_for("tasks.chi_tiet", viec_id=viec.id))
+    if bot_cham and not ly_do:
+        flash("Nhập lý do để nhân viên biết phải sửa gì.", "error")
         return redirect(url_for("tasks.chi_tiet", viec_id=viec.id))
 
     dg = DanhGia(
         cong_viec_id=viec.id, nguoi_danh_gia_id=current_user.id,
         lan_gui=viec.lan_gui, ket_qua="lam_lai",
-        ghi_chu=f"{current_user.ho_ten} đã mở lại việc bị hệ thống tự động đóng.",
+        ghi_chu=ly_do or f"{current_user.ho_ten} đã mở lại việc bị hệ thống tự động đóng.",
     )
     db.session.add(dg)
     viec.trang_thai = TrangThai.LAM_LAI
@@ -1480,6 +1524,9 @@ def dat_lai_han(viec_id):
     viec.da_nhac_sap_qua_han = False  # đặt hạn mới -> cho nhắc lại từ đầu
     db.session.commit()
 
+    if viec.trang_thai == TrangThai.XEP_HANG:
+        flash("Đã cập nhật hạn hoàn thành.", "success")  # nhân viên chưa nhận việc, chưa cần báo
+        return redirect(url_for("tasks.chi_tiet", viec_id=viec.id))
     services.bao_dat_lai_han(viec, han_cu, current_user)
     db.session.commit()
 
@@ -1499,7 +1546,7 @@ def doi_uu_tien(viec_id):
     viec = db.session.get(CongViec, viec_id)
     if not viec:
         return jsonify({"ok": False, "loi": "Không tìm thấy công việc."}), 404
-    if viec.trang_thai not in TrangThai.DANG_MO:
+    if viec.trang_thai not in TrangThai.CHUA_DONG:
         return jsonify({"ok": False, "loi": "Chỉ đổi được mức độ cho việc chưa hoàn thành."})
 
     uu_tien_moi = request.form.get("do_uu_tien") or ""
@@ -1512,6 +1559,13 @@ def doi_uu_tien(viec_id):
     uu_tien_cu_ten = viec.ten_uu_tien
     viec.do_uu_tien = uu_tien_moi
     db.session.commit()
+
+    if viec.trang_thai == TrangThai.XEP_HANG:
+        # Nhân viên chưa nhận việc này nên không báo đổi mức độ; kéo sang
+        # Cần gấp thì giao luôn, không chờ tới lượt nữa.
+        if uu_tien_moi == DoUuTien.CAO:
+            tu_dong_viec.giao_ngay(viec)
+        return jsonify({"ok": True})
 
     services.bao_doi_uu_tien(viec, uu_tien_cu_ten, current_user)
     db.session.commit()

@@ -221,6 +221,9 @@
   <h2>Việc hằng ngày</h2>
   <span class="dem">{{ cua_toi|length }}</span>
 </div>
+{% if so_cho_luot %}
+<div class="cho-luot">{{ bi('hourglass', 'ic--sm') }} <span>Còn <b>{{ so_cho_luot }} việc</b> chờ tới lượt. Nộp xong việc đang làm, bot giao việc tiếp theo.</span></div>
+{% endif %}
 {% if cua_toi %}
 <div class="luoi-uu-tien">
   {% for ma, ten, ds in cua_toi_theo_cot %}

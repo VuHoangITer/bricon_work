@@ -58,6 +58,9 @@
     <span {% if viec.qua_han %}style="color:var(--lam-lai)"{% endif %}>
       {{ viec.han|gio if viec.han else 'Không đặt hạn' }}
       {%- if viec.qua_han %} · quá hạn{% endif %}</span></div>
+  {% if viec.giao_luc %}
+  <div class="dong-tt"><span>{{ bi('calendar') }}Bot giao lúc</span><span>{{ viec.giao_luc|gio }}</span></div>
+  {% endif %}
   {% if viec.ngay_bat_dau %}
   <div class="dong-tt"><span>{{ bi('calendar') }}Ngày bắt đầu</span><span>{{ viec.ngay_bat_dau|ngay }}</span></div>
   {% endif %}
@@ -94,6 +97,19 @@
   </div>
   {% endif %}
 </div>
+
+{% if viec.trang_thai == TrangThai.XEP_HANG %}
+<div class="cho-luot">{{ bi('hourglass', 'ic--sm') }}
+  <span>Việc này đang chờ tới lượt. {{ viec.nguoi_nhan.ho_ten }} nộp xong việc đang làm thì bot mới giao.</span>
+  {% if duoc_duyet %}
+  <form method="post" action="{{ url_for('tasks.giao_ngay', viec_id=viec.id) }}">
+    <button class="nut nut--nho" type="submit">Giao ngay</button>
+  </form>
+  {% endif %}
+</div>
+{% elif viec.bot_dang_cham %}
+<div class="cho-luot">{{ bi('sparkles', 'ic--sm') }} <span>Bot đang chấm, kết quả sẽ báo qua Zalo trong ít phút.</span></div>
+{% endif %}
 
 {# ------------------------------------------------------ dòng thời gian #}
 {% set co_lich_su = viec.dinh_kem or viec.danh_gia or viec.ghi_chu_nop %}
@@ -138,10 +154,10 @@
           <div class="ghi-chu-hop-dau">
             {% if dg.ket_qua == 'dat' %}
               <span class="sao-hien">{{ '★' * dg.so_sao }}{{ '☆' * (5 - dg.so_sao) }}</span>
-              <span>— {{ dg.nguoi_danh_gia.ho_ten }}</span>
+              <span>— {{ dg.ten_nguoi_cham }}</span>
             {% else %}
               <span style="color:var(--lam-lai)">{{ bi('rotate-ccw') }} Yêu cầu làm lại</span>
-              <span>— {{ dg.nguoi_danh_gia.ho_ten }}</span>
+              <span>— {{ dg.ten_nguoi_cham }}</span>
             {% endif %}
           </div>
           {% if dg.ghi_chu %}
@@ -222,7 +238,7 @@
     <textarea id="ghi_chu" name="ghi_chu" placeholder="Đã làm gì, ở đâu, kết quả ra sao…"></textarea>
   </div>
 
-  <button class="nut nut--rong" type="submit" id="nut-gui">Gửi đối chứng cho sếp</button>
+  <button class="nut nut--rong" type="submit" id="nut-gui">Gửi đối chứng</button>
   <div class="goi-y" style="text-align:center">Gửi xong không sửa được, nhưng nếu chưa đạt sếp sẽ trả về để làm lại.</div>
 </form>
 {% endif %}
@@ -337,7 +353,20 @@
 </details>
 {% endif %}
 
-{% if duoc_duyet and viec.trang_thai in TrangThai.DANG_MO %}
+{% if duoc_duyet and viec.bot_da_cham %}
+<details class="the" style="margin-top:8px">
+  <summary style="cursor:pointer;font-weight:600;padding:2px 0;display:flex;align-items:center;gap:6px">{{ bi('rotate-ccw', 'ic--sm') }} Bot chấm chưa đúng — yêu cầu làm lại</summary>
+  <form method="post" action="{{ url_for('tasks.mo_lai_viec', viec_id=viec.id) }}" style="margin-top:14px">
+    <div class="o-nhap">
+      <label for="ly_do_lam_lai">Cần sửa gì</label>
+      <textarea id="ly_do_lam_lai" name="ly_do" required placeholder="VD: chụp thiếu góc kệ bên trái, chụp lại đủ 2 bên…"></textarea>
+    </div>
+    <button class="nut nut--do nut--nho" type="submit">Yêu cầu làm lại</button>
+  </form>
+</details>
+{% endif %}
+
+{% if duoc_duyet and viec.trang_thai in TrangThai.CHUA_DONG %}
 <form method="post" action="{{ url_for('tasks.huy_viec', viec_id=viec.id) }}"
       onsubmit="return confirm('Huỷ công việc {{ viec.ma }}?')">
   <button class="nut nut--phu nut--nho" type="submit">Huỷ công việc này</button>

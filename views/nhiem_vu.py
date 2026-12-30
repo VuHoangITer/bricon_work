@@ -15,6 +15,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user, login_required
 
 import services
+import tu_dong_viec
 from extensions import db
 from models import (ChucVu, CongViec, DeXuatNhanViec, GiaiDoan, MucTieuTuan, NguoiDung, NguonViec,
                     TieuChiDanhGia, TrangThai, TrangThaiDeXuatNhan, VaiTro, ViecDinhKy, gio_vn_hien_tai,
@@ -86,7 +87,8 @@ def diem_tuan(nd: NguoiDung, tuan: date) -> dict | None:
     tuần; chất lượng = sao trung bình / 5; đúng hạn = việc nộp trước hạn /
     việc đã hoàn thành."""
     dau = datetime.combine(tuan, datetime.min.time())
-    ds = CongViec.query.filter(CongViec.nguoi_nhan_id == nd.id, CongViec.trang_thai != TrangThai.HUY,
+    ds = CongViec.query.filter(CongViec.nguoi_nhan_id == nd.id,
+                               CongViec.trang_thai.notin_((TrangThai.HUY, TrangThai.XEP_HANG)),
                                CongViec.han >= dau, CongViec.han < dau + timedelta(days=7)).all()
     if not ds:
         return None
@@ -130,6 +132,8 @@ def cua_toi():
                                         CongViec.han >= datetime.combine(dau, datetime.min.time()),
                                         CongViec.han < datetime.combine(cuoi, datetime.min.time()))
                   .order_by(CongViec.han).all())
+    if not current_user.la_quan_ly:  # nhân viên không xem trước việc chưa tới lượt
+        viec_thang = [v for v in viec_thang if v.trang_thai != TrangThai.XEP_HANG]
     theo_ngay: dict[date, list] = {}
     for v in viec_thang:
         theo_ngay.setdefault(v.han.date(), []).append(v)
@@ -141,7 +145,7 @@ def cua_toi():
         cham = []
         if any(v.qua_han for v in ds):
             cham.append("qua_han")
-        if any(v.trang_thai in TrangThai.DANG_MO and not v.qua_han for v in ds):
+        if any(v.trang_thai in TrangThai.CHUA_DONG and not v.qua_han for v in ds):
             cham.append("co_viec")
         if ds and all(v.trang_thai == TrangThai.HOAN_THANH for v in ds):
             cham.append("xong")
@@ -171,6 +175,7 @@ def cua_toi():
         muc_tieu=muc_tieu, diem=diem_tuan(nd, tuan), de_xuat=de_xuat, mau_nv=mau_nv,
         so_doi_duyet=CongViec.query.filter_by(nguoi_nhan_id=nd.id, trang_thai=TrangThai.CHO_DUYET).count(),
         so_can_lam=CongViec.query.filter(CongViec.nguoi_nhan_id == nd.id, CongViec.trang_thai.in_(TrangThai.CHUA_XONG)).count(),
+        so_cho_luot=tu_dong_viec.so_viec_cho_luot(nd.id),
         NguonViec=NguonViec, TEN_THU=TEN_THU,
     )
 

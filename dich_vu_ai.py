@@ -89,16 +89,92 @@ def ghi_nhan_su_dung_tro_ly(nd: NguoiDung, so_token: int = 0):
 # TÍCH HỢP CHATGPT — gợi ý / tóm tắt yêu cầu chi tiết khi giao việc
 # ---------------------------------------------------------------------------
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+_OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
+MODEL_MAC_DINH = "gpt-6.2-sol"  # cùng tầm giá/năng lực với Claude Sonnet 5.6
+
+
+def _dung_responses(model: str) -> bool:
+    """Dòng gpt-6 trở lên phải gọi qua Responses API: Chat Completions không
+    cho dùng function tools cùng suy luận, và gpt-6.2 từ chối
+    reasoning_effort="none" (cách lách của dòng gpt-5.6)."""
+    khop = re.match(r"gpt-(\d+)", model or "")
+    return bool(khop and int(khop.group(1)) >= 6)
+
+
+def _sang_input_responses(messages: list[dict]) -> list[dict]:
+    """Đổi messages kiểu Chat Completions sang "input" của Responses API."""
+    kq = []
+    for m in messages:
+        if m.get("_output"):            # lượt trước của model: gửi lại nguyên văn (kèm suy luận)
+            kq.extend(m["_output"])
+        elif m.get("role") == "tool":
+            kq.append({"type": "function_call_output", "call_id": m.get("tool_call_id"),
+                       "output": m.get("content") or ""})
+        elif isinstance(m.get("content"), list):
+            phan = [{"type": "input_text", "text": x["text"]} if x["type"] == "text"
+                    else {"type": "input_image", "image_url": x["image_url"]["url"]} for x in m["content"]]
+            kq.append({"role": m["role"], "content": phan})
+        else:
+            kq.append({"role": m["role"], "content": m.get("content") or ""})
+    return kq
+
+
+def _goi_responses(goi_tin: dict, muc_suy_luan: str, thoi_gian_cho: int,
+                   _da_thu_lai: bool = False) -> tuple[dict | None, str | None, int]:
+    """Gọi Responses API nhưng nhận/trả đúng dạng của _goi_chatgpt_tho, để
+    các nơi gọi không phải biết model đang dùng API nào."""
+    key = lay_cai_dat("openai_api_key")
+    if not key:
+        return None, "Chưa cấu hình OpenAI API key ở trang Thiết lập.", 0
+    goi = {"model": goi_tin["model"], "input": _sang_input_responses(goi_tin["messages"]),
+           "reasoning": {"effort": muc_suy_luan}, "store": False}
+    if goi_tin.get("tools"):
+        goi["tools"] = [{"type": "function", "strict": False, **t["function"]} for t in goi_tin["tools"]]
+        goi["include"] = ["reasoning.encrypted_content"]
+    if goi_tin.get("response_format"):
+        goi["text"] = {"format": goi_tin["response_format"]}
+    try:
+        r = requests.post(_OPENAI_RESPONSES_URL, json=goi, timeout=thoi_gian_cho,
+                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        du_lieu = r.json()
+    except Exception as e:  # noqa: BLE001
+        return None, f"Không gọi được OpenAI: {type(e).__name__}: {e}", 0
+    if du_lieu.get("error"):
+        thong_diep = du_lieu["error"].get("message") or "OpenAI báo lỗi không rõ nguyên nhân."
+        if r.status_code == 429 and not _da_thu_lai:
+            khop = re.search(r"try again in ([\d.]+)s", thong_diep)
+            time.sleep(min(float(khop.group(1)), 25) + 0.5 if khop else 5)
+            return _goi_responses(goi_tin, muc_suy_luan, thoi_gian_cho, _da_thu_lai=True)
+        if r.status_code == 429:
+            return None, "Trợ lý đang có nhiều người hỏi cùng lúc, bạn thử lại sau vài giây nhé.", 0
+        return None, thong_diep, 0
+
+    so_token = int((du_lieu.get("usage") or {}).get("total_tokens") or 0)
+    dau_ra = du_lieu.get("output") or []
+    van_ban = "".join(c.get("text", "") for o in dau_ra if o.get("type") == "message"
+                      for c in o.get("content") or [] if c.get("type") == "output_text")
+    goi_ham = [{"id": o.get("call_id"), "type": "function",
+                "function": {"name": o.get("name"), "arguments": o.get("arguments")}}
+               for o in dau_ra if o.get("type") == "function_call"]
+    if not van_ban and not goi_ham:
+        return None, "Phản hồi từ OpenAI không đúng định dạng mong đợi.", so_token
+    msg = {"role": "assistant", "content": van_ban or None, "_output": dau_ra}
+    if goi_ham:
+        msg["tool_calls"] = goi_ham
+    return msg, None, so_token
 
 
 def _goi_chatgpt_tho(goi_tin: dict, _da_thu_lai: bool = False, _bo_nhiet_do: bool = False,
-                     _bo_reasoning: bool = False) -> tuple[dict | None, str | None, int]:
+                     _bo_reasoning: bool = False, muc_suy_luan: str = "low",
+                     thoi_gian_cho: int = 25) -> tuple[dict | None, str | None, int]:
     """Gọi thẳng OpenAI với 1 payload đã dựng sẵn (model/messages/tools/...),
     tự xử lý rate-limit + model không cho chỉnh temperature. Trả về
     (message THÔ của OpenAI — dict có role/content/tool_calls, lỗi, số
     token) — dùng chung cho cả _goi_chatgpt_tin_nhan (chỉ cần đọc content)
     và trợ lý AI có gọi tool (cần đọc cả tool_calls, content lúc đó có
     thể là None)."""
+    if _dung_responses(goi_tin.get("model")):
+        return _goi_responses(goi_tin, muc_suy_luan, thoi_gian_cho)
     key = lay_cai_dat("openai_api_key")
     if not key:
         return None, "Chưa cấu hình OpenAI API key ở trang Thiết lập.", 0
@@ -117,7 +193,7 @@ def _goi_chatgpt_tho(goi_tin: dict, _da_thu_lai: bool = False, _bo_nhiet_do: boo
             _OPENAI_URL,
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
             json=goi_tin,
-            timeout=25,
+            timeout=thoi_gian_cho,
         )
         du_lieu = r.json()
     except Exception as e:  # noqa: BLE001
@@ -134,7 +210,7 @@ def _goi_chatgpt_tho(goi_tin: dict, _da_thu_lai: bool = False, _bo_nhiet_do: boo
             cho_giay = min(float(khop.group(1)), 25) + 0.5 if khop else 5
             time.sleep(cho_giay)
             return _goi_chatgpt_tho(goi_tin, _da_thu_lai=True, _bo_nhiet_do=_bo_nhiet_do,
-                                    _bo_reasoning=_bo_reasoning)
+                                    _bo_reasoning=_bo_reasoning, thoi_gian_cho=thoi_gian_cho)
         if r.status_code == 429:
             return None, "Trợ lý đang có nhiều người hỏi cùng lúc, bạn thử lại sau vài giây nhé.", 0
 
@@ -146,7 +222,7 @@ def _goi_chatgpt_tho(goi_tin: dict, _da_thu_lai: bool = False, _bo_nhiet_do: boo
                                  or "temperature" in thong_diep.lower()):
             goi_tin.pop("temperature", None)
             return _goi_chatgpt_tho(goi_tin, _da_thu_lai=_da_thu_lai, _bo_nhiet_do=True,
-                                    _bo_reasoning=_bo_reasoning)
+                                    _bo_reasoning=_bo_reasoning, thoi_gian_cho=thoi_gian_cho)
 
         # Ngược lại: model KHÔNG hỗ trợ tham số reasoning_effort mình vừa tự
         # thêm ở trên (model cũ, không thuộc dòng suy luận) -> bỏ tham số
@@ -158,7 +234,7 @@ def _goi_chatgpt_tho(goi_tin: dict, _da_thu_lai: bool = False, _bo_nhiet_do: boo
                 and (loi.get("param") == "reasoning_effort" or "reasoning_effort" in thong_diep)):
             goi_tin.pop("reasoning_effort", None)
             return _goi_chatgpt_tho(goi_tin, _da_thu_lai=_da_thu_lai, _bo_nhiet_do=_bo_nhiet_do,
-                                    _bo_reasoning=True)
+                                    _bo_reasoning=True, thoi_gian_cho=thoi_gian_cho)
 
         return None, thong_diep, 0
     so_token = int((du_lieu.get("usage") or {}).get("total_tokens") or 0)
@@ -169,7 +245,8 @@ def _goi_chatgpt_tho(goi_tin: dict, _da_thu_lai: bool = False, _bo_nhiet_do: boo
 
 
 def _goi_chatgpt_tin_nhan(messages: list[dict], dang_json: bool = False,
-                          model: str | None = None) -> tuple[str | None, str | None, int]:
+                          model: str | None = None, muc_suy_luan: str = "low",
+                          thoi_gian_cho: int = 25) -> tuple[str | None, str | None, int]:
     """Gọi OpenAI với danh sách messages đầy đủ — hỗ trợ nhiều lượt hội
     thoại (dùng cho trợ lý AI), không chỉ 1 cặp system/user đơn.
     dang_json=True bắt OpenAI trả về đúng 1 object JSON hợp lệ.
@@ -178,11 +255,11 @@ def _goi_chatgpt_tin_nhan(messages: list[dict], dang_json: bool = False,
     mạnh hơn để đọc hiểu ngữ cảnh dài mà không bị rối.
     Trả về thêm số token đã dùng (total_tokens theo OpenAI báo) để nơi gọi
     ghi nhận vào hạn mức — 0 nếu lỗi/chưa gọi được."""
-    model = model or current_app.config.get("OPENAI_MODEL", "gpt-4o-mini")
+    model = model or current_app.config.get("OPENAI_MODEL", MODEL_MAC_DINH)
     goi_tin = {"model": model, "messages": messages}
     if dang_json:
         goi_tin["response_format"] = {"type": "json_object"}
-    msg, loi, so_token = _goi_chatgpt_tho(goi_tin)
+    msg, loi, so_token = _goi_chatgpt_tho(goi_tin, muc_suy_luan=muc_suy_luan, thoi_gian_cho=thoi_gian_cho)
     if loi:
         return None, loi, so_token
     noi_dung = (msg or {}).get("content")
@@ -200,7 +277,7 @@ def _goi_chatgpt_voi_cong_cu(messages: list[dict], tools: list[dict], dang_json:
     message thô (có thể có tool_calls, content=None khi đó) để nơi gọi tự
     chạy vòng lặp: nếu có tool_calls thì thực thi rồi gọi lại hàm này, nếu
     không thì content chính là câu trả lời cuối."""
-    model = model or current_app.config.get("OPENAI_MODEL", "gpt-4o-mini")
+    model = model or current_app.config.get("OPENAI_MODEL", MODEL_MAC_DINH)
     goi_tin = {"model": model, "messages": messages, "tools": tools}
     if dang_json:
         goi_tin["response_format"] = {"type": "json_object"}
@@ -272,8 +349,12 @@ _HUONG_DAN_HE_THONG_TRO_LY = (
     "- Xem việc được giao: menu Công việc, hoặc mục \"Việc hằng ngày\" trên "
     "trang Hôm nay (Dashboard).\n"
     "- Nộp kết quả việc: vào chi tiết việc → Gửi đối chứng → đính kèm ảnh/"
-    "video/tệp/ghi âm. Quá hạn chưa nộp gì sẽ tự đóng 0 sao, chỉ Admin mở "
-    "lại được.\n"
+    "video/tệp/ghi âm. Nộp xong bot tự chấm sao, nhận xét và báo qua Zalo "
+    "cho nhân viên lẫn sếp; sếp/quản lý sửa lại sao được. Quá hạn chưa nộp "
+    "gì sẽ tự đóng 0 sao, chỉ Admin mở lại được.\n"
+    "- Bot giao từng việc một: nộp xong việc đang làm thì bot mới giao việc "
+    "tiếp theo qua Zalo. Việc Cần gấp được giao ngay; việc còn dưới 60 phút "
+    "tới hạn cũng được giao luôn.\n"
     "- Xem KPI: menu KPI, chọn khoảng ngày, thang điểm 0-5 sao.\n"
     "- Gửi đề xuất (tạm ứng lương hoặc đề xuất công việc): menu Đề xuất → "
     "chọn loại → nhập nội dung, chi phí dự kiến nếu có, có thể đính kèm "
@@ -1623,7 +1704,7 @@ def tro_ly_tra_loi(nd: NguoiDung, tin_nhan: str, lich_su: list[dict]) -> tuple[d
     messages.append({"role": "user", "content": tin_nhan[:2000]})
 
     model = (current_app.config.get("OPENAI_MODEL_TRO_LY")
-            or current_app.config.get("OPENAI_MODEL", "gpt-4o-mini"))
+            or current_app.config.get("OPENAI_MODEL", MODEL_MAC_DINH))
 
     # Vòng lặp function-calling: OpenAI có thể trả về tool_calls thay vì
     # câu trả lời cuối nếu thấy câu hỏi cần dữ liệu ngoài ngữ cảnh đã nhét

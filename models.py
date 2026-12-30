@@ -46,6 +46,7 @@ class VaiTro:
 
 
 class TrangThai:
+    XEP_HANG = "xep_hang"  # chờ tới lượt: đã tạo, bot chưa giao cho nhân viên
     MOI = "moi"
     DANG_LAM = "dang_lam"
     CHO_DUYET = "cho_duyet"
@@ -54,6 +55,7 @@ class TrangThai:
     HUY = "huy"
 
     NHAN = {
+        XEP_HANG: "Chờ tới lượt",
         MOI: "Mới giao",
         DANG_LAM: "Đang làm",
         CHO_DUYET: "Chờ duyệt",
@@ -63,6 +65,7 @@ class TrangThai:
     }
     CHUA_XONG = (MOI, DANG_LAM, LAM_LAI)
     DANG_MO = (MOI, DANG_LAM, LAM_LAI, CHO_DUYET)
+    CHUA_DONG = DANG_MO + (XEP_HANG,)  # quản lý còn huỷ / đổi hạn / đổi mức độ được
 
 
 class DoUuTien:
@@ -630,6 +633,8 @@ class CongViec(db.Model):
     nguon = db.Column(db.String(20), nullable=False, default=NguonViec.QUAN_LY_GIAO,
                       server_default=NguonViec.QUAN_LY_GIAO, index=True)
     da_nhac_sap_qua_han = db.Column(db.Boolean, default=False, nullable=False)  # tránh nhắc lặp lại
+    giao_luc = db.Column(db.DateTime)      # lúc bot giao cho nhân viên (việc từng xếp hàng)
+    ai_cham = db.Column(db.String(20))     # dang_cham / cham_lai / xong / can_nguoi
 
     nguoi_giao = db.relationship("NguoiDung", foreign_keys=[nguoi_giao_id])
     nguoi_nhan = db.relationship("NguoiDung", foreign_keys=[nguoi_nhan_id])
@@ -666,7 +671,7 @@ class CongViec(db.Model):
         # nữa — nhân viên đã nộp đúng lúc, sếp duyệt trễ không phải lỗi của
         # họ. Chỉ coi là quá hạn khi vẫn còn ở trạng thái CHƯA nộp gì.
         if not self.han or self.trang_thai in (
-            TrangThai.HOAN_THANH, TrangThai.HUY, TrangThai.CHO_DUYET
+            TrangThai.HOAN_THANH, TrangThai.HUY, TrangThai.CHO_DUYET, TrangThai.XEP_HANG
         ):
             return False
         return gio_vn_hien_tai() > self.han
@@ -680,7 +685,19 @@ class CongViec(db.Model):
         return [d for d in self.dinh_kem if d.lan_gui == lan]
 
     def danh_gia_theo_lan(self, lan: int):
-        return next((d for d in self.danh_gia if d.lan_gui == lan), None)
+        ds = [d for d in self.danh_gia if d.lan_gui == lan]
+        # Bị trả làm lại sau khi đã chấm (mở lại việc) -> hiện lý do làm lại
+        return next((d for d in ds if d.ket_qua == "lam_lai"), ds[0] if ds else None)
+
+    @property
+    def bot_da_cham(self) -> bool:
+        """Kết quả hiện tại là do bot chấm (sếp chưa sửa lại)."""
+        return (self.trang_thai == TrangThai.HOAN_THANH and bool(self.danh_gia)
+                and bool(self.danh_gia[-1].boi_ai))
+
+    @property
+    def bot_dang_cham(self) -> bool:
+        return self.trang_thai == TrangThai.CHO_DUYET and self.ai_cham in ("dang_cham", "cham_lai")
 
     @property
     def lich_su_danh_gia_lai(self):
@@ -740,10 +757,16 @@ class DanhGia(db.Model):
     ket_qua = db.Column(db.String(20), nullable=False)  # dat / lam_lai
     so_sao = db.Column(db.Integer)  # chỉ có khi ket_qua = dat
     ghi_chu = db.Column(db.Text)
+    boi_ai = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai)
 
     cong_viec = db.relationship("CongViec", back_populates="danh_gia")
     nguoi_danh_gia = db.relationship("NguoiDung")
+
+    @property
+    def ten_nguoi_cham(self) -> str:
+        return "Bot chấm tự động" if self.boi_ai else self.nguoi_danh_gia.ho_ten
+
     anh = db.relationship("AnhDanhGia", back_populates="danh_gia",
                           cascade="all, delete-orphan", order_by="AnhDanhGia.id")
 

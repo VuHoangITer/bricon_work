@@ -172,6 +172,20 @@
 {% elif muc == "ai" %}
 <div class="tl-luoi-ai">
 <div class="the">
+  <h3>Bot công việc</h3>
+  <form method="post" action="{{ url_for('admin.luu_bot_cong_viec') }}">
+    <label class="bot-tuy-chon"><input type="checkbox" name="ai_tu_cham" {{ 'checked' if ai_tu_cham }}>
+      <span><b>Tự chấm sao và nhận xét</b>
+      <small>Nhân viên nộp xong, bot xem ảnh và ghi chú rồi chấm 1–5 sao, báo cho nhân viên và nhóm Quản lý. Video, ghi âm, tệp thì vẫn chuyển cho người chấm.</small></span></label>
+    <label class="bot-tuy-chon"><input type="checkbox" name="giao_tung_viec" {{ 'checked' if giao_tung_viec }}>
+      <span><b>Giao từng việc một</b>
+      <small>Nộp xong việc này mới giao việc tiếp theo. Việc Cần gấp giao ngay; việc còn 60 phút tới hạn cũng giao luôn. Tắt đi thì mọi việc đang chờ được giao hết.</small></span></label>
+    <button class="nut" type="submit">Lưu</button>
+  </form>
+  <div class="goi-y" style="margin-top:10px">Model đang dùng: <b>{{ model_ai }}</b>{% if model_tro_ly != model_ai %} · Trợ lý AI: <b>{{ model_tro_ly }}</b>{% endif %}</div>
+</div>
+
+<div class="the">
   <h3>OpenAI API key</h3>
   <p style="color:var(--muc-mo);font-size:.85rem">
     Dùng cho Trợ lý AI và gợi ý/tóm tắt ô "Yêu cầu chi tiết" khi giao việc. Lấy key tại
