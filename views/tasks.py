@@ -644,12 +644,15 @@ def chi_tiet(viec_id):
         viec.mo_lan_dau_luc = gio_vn_hien_tai()
         db.session.commit()
 
+    la_nguoi_nhan = viec.nguoi_nhan_id == current_user.id
     return render_template(
         "task_detail.html",
         viec=viec,
+        goi_y_truoc=(tu_dong_viec.goi_y_lan_truoc(viec)
+                     if la_nguoi_nhan and viec.trang_thai in TrangThai.CHUA_XONG else None),
         duoc_duyet=current_user.duoc_duyet_viec(viec),
         duoc_mo_lai=current_user.duoc_mo_lai_viec(viec),
-        la_nguoi_nhan=viec.nguoi_nhan_id == current_user.id,
+        la_nguoi_nhan=la_nguoi_nhan,
     )
 
 

@@ -1868,11 +1868,15 @@ def bao_gui_doi_chung(viec: CongViec, so_file: int, ly_do_bot: str | None = None
 def bao_bot_cham(viec: CongViec, dg: DanhGia):
     """Bot vừa tự chấm: báo nhân viên, nhóm Quản lý và người giao việc."""
     diem = f"{'⭐' * dg.so_sao} ({dg.so_sao}/5) - {MucSao.nhan(dg.so_sao)}"
+    goi_y = f"\n\n💡 Lần sau muốn điểm cao hơn:\n{dg.goi_y}" if dg.goi_y else ""
     gui_cho_nhan_vien(viec.nguoi_nhan,
                       f"🤖 Bot đã chấm công việc của bạn\n\n[{viec.ma}] {viec.tieu_de}\n"
-                      f"Đánh giá: {diem}\nNhận xét: {dg.ghi_chu}\n\nXem lại:\n{viec.link}", viec)
+                      f"Đánh giá: {diem}\nNhận xét: {dg.ghi_chu}{goi_y}\n\nXem lại:\n{viec.link}", viec)
+    if dg.mau_bao_cao:  # tin riêng để nhân viên giữ tin rồi chép nguyên mẫu
+        gui_cho_nhan_vien(viec.nguoi_nhan, f"📝 Mẫu ghi chú cho lần sau, chép rồi điền vào chỗ ...\n\n"
+                                           f"{dg.mau_bao_cao}", viec)
     nd = (f"🤖 Bot đã chấm: {viec.nguoi_nhan.ho_ten}\n\n[{viec.ma}] {viec.tieu_de}\n"
-          f"Đánh giá: {diem}\nNhận xét: {dg.ghi_chu}\n\n"
+          f"Đánh giá: {diem}\nNhận xét: {dg.ghi_chu}{goi_y}\n\n"
           f"Xem ảnh, sửa sao hoặc yêu cầu làm lại:\n{viec.link}")
     gui_nhom_ql(nd, viec)
     giao = viec.nguoi_giao
@@ -1892,7 +1896,7 @@ def bao_bot_cham_lo(nv: NguoiDung, ds: list[DanhGia]):
             nv, f"🤖 Bot đã chấm {len(ds)} công việc của bạn (TB {tb:.1f}★)\n\n"
             + "\n".join(f"• {d.so_sao}★ [{d.cong_viec.ma}] {d.cong_viec.tieu_de}" for d in ds[:15])
             + (f"\n… và {len(ds) - 15} việc khác" if len(ds) > 15 else "")
-            + f"\n\nXem nhận xét từng việc:\n{base}/viec?trang_thai=hoan_thanh")
+            + f"\n\nXem nhận xét, gợi ý và mẫu từng việc:\n{base}/viec?trang_thai=hoan_thanh")
     if lam_lai:
         gui_cho_nhan_vien(
             nv, f"🔁 {len(lam_lai)} việc cần nộp lại\n\n"

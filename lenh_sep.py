@@ -290,6 +290,9 @@ def huy_viec(nd, ma=None, ten_nhan_vien=None, tu_khoa=None, moi_nhat=None, **_):
         return sai
     if v.trang_thai == TrangThai.HUY:
         return {"ket_qua": "Việc này đã huỷ từ trước."}
+    if v.trang_thai == TrangThai.HOAN_THANH:  # việc đã chấm/đã đóng: huỷ là mất điểm KPI cũ
+        return {"loi": f"Việc này đã đóng rồi, không huỷ: {_mo_ta_viec(v)}. Có thể nhầm mã, tìm lại theo tên người "
+                       "hoặc tên việc."}
     da_giao, nv_id = v.trang_thai != TrangThai.XEP_HANG, v.nguoi_nhan_id
     v.trang_thai = TrangThai.HUY
     db.session.commit()

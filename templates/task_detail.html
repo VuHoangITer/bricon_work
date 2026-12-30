@@ -162,6 +162,12 @@
           </div>
           {% if dg.ghi_chu %}
           <div class="ghi-chu-hop-than">{{ dg.ghi_chu }}</div>{% endif %}
+          {% if dg.goi_y %}
+          <div class="ghi-chu-hop-dau" style="margin-top:10px">{{ bi('lightbulb') }} Lần sau muốn điểm cao hơn</div>
+          <div class="ghi-chu-hop-than">{{ dg.goi_y }}</div>{% endif %}
+          {% if dg.mau_bao_cao %}
+          <div class="ghi-chu-hop-dau" style="margin-top:10px">{{ bi('file-text') }} Mẫu ghi chú</div>
+          <div class="ghi-chu-hop-than">{{ dg.mau_bao_cao }}</div>{% endif %}
           {% if dg.anh %}
           <div class="luoi-tep" style="margin-top:8px">
             {% for a in dg.anh %}
@@ -236,6 +242,18 @@
   <div class="o-nhap">
     <label for="ghi_chu">Mô tả kết quả</label>
     <textarea id="ghi_chu" name="ghi_chu" placeholder="Đã làm gì, ở đâu, kết quả ra sao…"></textarea>
+    {% if goi_y_truoc %}
+    <div class="ghi-chu-hop" style="margin-top:10px">
+      {% if goi_y_truoc.goi_y %}
+      <div class="ghi-chu-hop-dau">{{ bi('lightbulb') }} Muốn điểm cao hơn lần trước</div>
+      <div class="ghi-chu-hop-than">{{ goi_y_truoc.goi_y }}</div>
+      {% endif %}
+      <div class="ghi-chu-hop-dau" style="margin-top:10px">{{ bi('file-text') }} Mẫu ghi chú</div>
+      <div class="ghi-chu-hop-than" id="mau-ghi-chu">{{ goi_y_truoc.mau_bao_cao }}</div>
+      <button type="button" class="nut nut--phu nut--nho" id="nut-dung-mau" style="margin-top:10px">{{ bi('copy', 'ic--sm') }} Dùng mẫu này</button>
+      <div class="goi-y">Điền vào các chỗ ... trước khi gửi.</div>
+    </div>
+    {% endif %}
   </div>
 
   <button class="nut nut--rong" type="submit" id="nut-gui">Gửi đối chứng</button>
@@ -396,6 +414,13 @@
   khoiTaoDanhGia();
   khoiTaoDanhGia('form-danh-gia-lai', 'chon-anh-danh-gia-lai', 'anh-danh-gia-lai-an',
                 'xem-truoc-danh-gia-lai', 'canh-bao-zalo-danh-gia-lai');
+
+  document.getElementById('nut-dung-mau')?.addEventListener('click', () => {
+    const o = document.getElementById('ghi_chu');
+    const mau = document.getElementById('mau-ghi-chu').textContent;
+    if (!o.value.includes(mau)) o.value = (o.value.trim() ? o.value.trimEnd() + '\n\n' : '') + mau;
+    o.focus();
+  });
 
   (function () {
     const oHan = document.getElementById('input-han-moi');

@@ -762,6 +762,8 @@ class DanhGia(db.Model):
     ket_qua = db.Column(db.String(20), nullable=False)  # dat / lam_lai
     so_sao = db.Column(db.Integer)  # chỉ có khi ket_qua = dat
     ghi_chu = db.Column(db.Text)
+    goi_y = db.Column(db.Text)        # bot: lần sau làm gì để điểm cao hơn
+    mau_bao_cao = db.Column(db.Text)  # bot: mẫu ghi chú để nhân viên chép rồi điền
     boi_ai = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai)
 
