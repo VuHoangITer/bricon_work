@@ -19,10 +19,15 @@ class PhamViZalo:
     - ca_nhan: chỉ như nhân viên thường (chưa rõ ai nhắn, hoặc nhóm có người
       khác cùng đọc) dù người đó là quản lý/sếp.
     - kenh_chung: đang ở nhóm nhiều người -> không trả lời chuyện lương.
-    - nguoi_that: tài khoản thật đã liên kết (None nếu chưa biết là ai)."""
+    - nguoi_that: tài khoản thật đã liên kết (None nếu chưa biết là ai).
+    - ra_lenh: tin từ nhóm Quản lý -> quyền Ban giám đốc, được ra lệnh (lenh_sep)."""
 
-    def __init__(self, nd: NguoiDung, ca_nhan: bool, kenh_chung: bool, nguoi_that: NguoiDung | None):
+    def __init__(self, nd: NguoiDung, ca_nhan: bool, kenh_chung: bool, nguoi_that: NguoiDung | None,
+                 ra_lenh: bool = False):
         self._goc, self.kenh_chung, self.nguoi_that = nd, kenh_chung, nguoi_that
+        self.ra_lenh, self.ten_ra_lenh, self.da_lam = ra_lenh, nd.ho_ten, []
+        if ra_lenh:
+            self.vai_tro = VaiTro.SEP
         if ca_nhan:
             self.vai_tro = VaiTro.NHAN_VIEN
             for quyen in ("nap_kien_thuc_ai", "quan_ly_giay_to", "quyen_lap_bien_ban", "quyen_tinh_luong",
@@ -256,7 +261,7 @@ def tra_cuu_thong_bao(nd, **_):
 
 # ------------------------------------------------------------ học dần
 def ghi_nho(nd, noi_dung=None, loai=None, chi_quan_ly=None, **_):
-    nguoi = getattr(nd, "nguoi_that", nd)
+    nguoi = nd if getattr(nd, "ra_lenh", False) else getattr(nd, "nguoi_that", nd)
     noi_dung = _cat(noi_dung, 1000)
     if not nguoi:
         return {"loi": "Chưa biết ai đang nhắn nên chưa ghi nhớ được. Nhờ họ liên kết Zalo ở Hồ sơ của tôi."}

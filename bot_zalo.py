@@ -7,6 +7,9 @@ thì trả lời như nhân viên đó (nhóm này vốn đã nhận tin riêng 
 
 AI ĐỌC ĐƯỢC? Trong nhóm nhân viên, bot chỉ nói chuyện của nhân viên đó, kể cả
 khi người hỏi là sếp. Chuyện cả công ty chỉ nói ở nhóm Quản lý hoặc chat riêng.
+
+AI RA LỆNH ĐƯỢC? Bất kỳ ai nhắn trong nhóm Quản lý, không cần liên kết: vào
+được nhóm này tức là sếp. Vì vậy chỉ thêm đúng người vào nhóm. Xem lenh_sep.py.
 """
 import os
 import re
@@ -78,9 +81,11 @@ def xac_dinh_pham_vi(chat_id: str, la_rieng: bool, nguoi: NguoiDung | None) -> P
             nguoi = chu[0] if len(chu) == 1 else None
         return PhamViZalo(nguoi, False, False, nguoi) if nguoi else None
     if chat_id == current_app.config["ZALO_GROUP_QL"]:
-        # Nhóm Quản lý có cả quản lý bộ phận, nhưng nhóm này vốn đã nhận báo
-        # cáo toàn công ty nên trả lời theo đúng quyền của người hỏi.
-        return PhamViZalo(nguoi, False, True, nguoi) if nguoi else None
+        # Chưa liên kết thì ghi nhận dưới tài khoản Quản trị, kèm tên Zalo
+        # của người ra lệnh.
+        dai_dien = nguoi or (NguoiDung.query.filter_by(vai_tro=VaiTro.ADMIN, dang_hoat_dong=True)
+                             .order_by(NguoiDung.id).first())
+        return PhamViZalo(dai_dien, False, False, nguoi, ra_lenh=True) if dai_dien else None
     trong_nhom = services.nguoi_cung_nhom(chat_id)
     if nguoi and any(n.id == nguoi.id for n in trong_nhom):
         # Quản lý hỏi trong nhóm chỉ của mình thì được xem cả bộ phận; nhóm
@@ -133,7 +138,7 @@ def nhan_tin(bot, du_lieu: dict) -> bool:
     except IntegrityError:
         db.session.rollback()
         return True
-    _chay_nen(tra_loi, bot.token, dong.id, la_rieng, am)
+    _chay_nen(tra_loi, bot.token, dong.id, la_rieng, am, " ".join(str(tu.get("display_name") or "").split())[:60])
     return True
 
 
@@ -187,7 +192,7 @@ def _gui(chat_id: str, van_ban: str, token: str | None = None, nguoi_dung=None):
     return ok
 
 
-def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None):
+def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None, ten_zalo: str = ""):
     import dich_vu_ai
     dong = db.session.get(TinNhanZalo, tin_id)
     chat_id, base = dong.chat_id, current_app.config["BASE_URL"]
@@ -201,12 +206,17 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None):
     nd = xac_dinh_pham_vi(chat_id, la_rieng, nguoi)
     if not nd:
         return _gui(chat_id, _loi_moi_lien_ket(), token)
-    con, het = dich_vu_ai.con_gioi_han_tro_ly(nguoi or nd)
+    con, het = dich_vu_ai.con_gioi_han_tro_ly(nd if nd.ra_lenh else nguoi or nd)
     if not con:
         return _gui(chat_id, het, token)
 
     nguoi = nguoi or nd.nguoi_that
-    if nguoi:
+    if nd.ra_lenh:
+        from lenh_sep import HUONG_DAN_LENH
+        nd.ten_ra_lenh = nguoi.ho_ten if nguoi else ten_zalo or "Ban giám đốc"
+        nd.ho_ten = nd.ten_ra_lenh  # tin báo nhân viên ghi đúng tên người ra lệnh
+        ai = HUONG_DAN_LENH + f"Người nhắn: {nd.ten_ra_lenh} (sếp)."
+    elif nguoi:
         ai = f"Người nhắn: {nguoi.ho_ten} ({nguoi.ten_vai_tro})."
         if nguoi.id != nd.id:
             ai += (f" Đang ở nhóm Zalo của nhân viên {nd.ho_ten}: dữ liệu bên dưới là của {nd.ho_ten}, chỉ nói "
@@ -227,6 +237,8 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None):
     db.session.commit()
     if loi:
         current_app.logger.warning("Bot Zalo trả lời lỗi: %s", loi)
+        if nd.da_lam:  # lệnh đã chạy rồi mới lỗi -> phải báo, kẻo sếp nhắn lại lần nữa
+            return _gui(chat_id, "\n".join(nd.da_lam), token)
         return _gui(chat_id, "Mình đang bị nghẽn, bạn nhắn lại sau ít phút nhé.", token)
     van_ban = re.sub(r"\*\*|__|`", "", kq["tra_loi"]).strip()
     if kq.get("duong_dan") and str(kq["duong_dan"]).startswith("/"):
@@ -280,7 +292,7 @@ def _viec_can_hoi(nv: NguoiDung, bay_gio: datetime) -> list[CongViec]:
             continue  # sắp có tin "sắp tới hạn" riêng
         if v.trang_thai == TrangThai.LAM_LAI or (v.han and v.han <= cuoi_ngay) or not v.mo_lan_dau_luc:
             kq.append(v)
-    return kq[:3]
+    return kq
 
 
 def _cau_hoi_tham(nv: NguoiDung, viec: list[CongViec], bay_gio: datetime) -> str:
@@ -305,10 +317,11 @@ def _cau_hoi_tham(nv: NguoiDung, viec: list[CongViec], bay_gio: datetime) -> str
 
 
 def _hoi_nhan_vien(bay_gio: datetime, dau_khung: datetime):
+    luot_truoc = bay_gio - _IM_LANG
     ung_vien = NguoiDung.query.filter(
         NguoiDung.dang_hoat_dong.is_(True), NguoiDung.vai_tro.notin_((VaiTro.ADMIN, VaiTro.SEP)),
         NguoiDung.zalo_group_id.isnot(None), NguoiDung.zalo_group_id != "",
-        db.or_(NguoiDung.bot_hoi_luc.is_(None), NguoiDung.bot_hoi_luc < dau_khung),
+        db.or_(NguoiDung.bot_hoi_luc.is_(None), NguoiDung.bot_hoi_luc < luot_truoc),
         NguoiDung.id.in_(db.select(ChamCong.nguoi_dung_id).where(  # chỉ hỏi người đang ở chỗ làm
             ChamCong.ngay == bay_gio.date(), ChamCong.gio_vao.isnot(None), ChamCong.gio_ra.is_(None)))).all()
     da_hoi = 0
@@ -319,12 +332,15 @@ def _hoi_nhan_vien(bay_gio: datetime, dau_khung: datetime):
         if (TinNhanZalo.query.filter(TinNhanZalo.chat_id == nv.zalo_group_id, TinNhanZalo.tao_luc > gan_day).first()
                 or CongViec.query.filter(CongViec.nguoi_nhan_id == nv.id, CongViec.gui_doi_chung_luc > gan_day).first()):
             continue
-        viec = _viec_can_hoi(nv, bay_gio)
+        # Mỗi tin hỏi đúng 1 việc; việc đã hỏi trong khung này thì tới việc kế
+        da_nhac = " ".join(t.noi_dung for t in TinNhanZalo.query.filter(
+            TinNhanZalo.chat_id == nv.zalo_group_id, TinNhanZalo.tu_bot.is_(True), TinNhanZalo.tao_luc >= dau_khung))
+        viec = [v for v in _viec_can_hoi(nv, bay_gio) if f"[{v.ma}]" not in da_nhac][:1]
         if not viec:
             continue
         # Giữ lượt trước khi gửi: cron và web có thể chạy cùng lúc
         giu = NguoiDung.query.filter(NguoiDung.id == nv.id, db.or_(
-            NguoiDung.bot_hoi_luc.is_(None), NguoiDung.bot_hoi_luc < dau_khung)).update(
+            NguoiDung.bot_hoi_luc.is_(None), NguoiDung.bot_hoi_luc < luot_truoc)).update(
             {"bot_hoi_luc": bay_gio}, synchronize_session=False)
         db.session.commit()
         if not giu:
@@ -378,8 +394,8 @@ def _nhac_sep(bay_gio: datetime, dau_khung: datetime):
 
 
 def doc_thuc():
-    """Gọi mỗi 5 phút (cron) — tự biết lúc nào nên hỏi, mỗi người tối đa 1
-    lần mỗi khung sáng/chiều."""
+    """Gọi mỗi 5 phút (cron) — tự biết lúc nào nên hỏi. Mỗi tin
+    1 việc, cách nhau ít nhất 45 phút, mỗi việc 1 lần mỗi khung sáng/chiều."""
     bay_gio = gio_vn_hien_tai()
     dau_khung = _khung_hien_tai(bay_gio)
     if dau_khung:

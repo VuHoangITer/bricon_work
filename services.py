@@ -664,7 +664,8 @@ def tao_pdf_de_xuat(dx: "DeXuat") -> bytes:
         Paragraph("NGƯỜI DUYỆT", kieu_phai_dam),
         Paragraph("(ký, ghi rõ họ tên)", kieu_phai_nho),
         Spacer(1, 6),
-        _o_anh_ky(dx.duong_dan_chu_ky_duyet, can_phai=True),
+        _o_anh_ky(dx.duong_dan_chu_ky_duyet, can_phai=True) if dx.duong_dan_chu_ky_duyet or not dx.duyet_luc
+        else Paragraph("(duyệt trong nhóm Quản lý trên Zalo)", kieu_phai_nho),
         Paragraph(dx.nguoi_duyet.ho_ten if dx.nguoi_duyet else "..........................", kieu_phai_dam),
     ]
     bang_ky = Table([[o_de_xuat, o_duyet]], colWidths=[rong_trang * 0.5, rong_trang * 0.5])
@@ -3039,7 +3040,8 @@ def tao_pdf_bien_ban(bb: "BienBanPhat") -> bytes:
     pdf.append(Paragraph(f"TP.HCM, ngày {bb.tao_luc:%d} tháng {bb.tao_luc:%m} năm {bb.tao_luc:%Y}", k_phai))
     pdf.append(Spacer(1, 4))
     o_lap = [Paragraph("NGƯỜI LẬP BIÊN BẢN", k_trai_dam), Paragraph("(ký, ghi rõ họ tên)", k_trai_nho),
-             Spacer(1, 6), _anh_ky(bb.chu_ky_lap), Paragraph(_pdf_txt(nl.ho_ten), k_trai_dam)]
+             Spacer(1, 6), _anh_ky(bb.chu_ky_lap) if bb.chu_ky_lap
+             else Paragraph("(lập theo lệnh trong nhóm Quản lý trên Zalo)", k_trai_nho), Paragraph(_pdf_txt(nl.ho_ten), k_trai_dam)]
     if bb.trang_thai == TrangThaiBienBan.KHONG_KY:
         anh_nv = Paragraph("(Nhân viên không ký)", k_phai_nho)
     else:
