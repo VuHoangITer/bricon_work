@@ -271,9 +271,12 @@ class NguonViec:
     HANG_NGAY = "hang_ngay"
     QUAN_LY_GIAO = "quan_ly_giao"
     DE_XUAT = "de_xuat"
+    KE_HOACH = "ke_hoach"  # nhân viên tự lên kế hoạch ngày/tuần
+    BAO_CAO = "bao_cao"    # báo cáo cuối ngày, bot tự giao
 
-    TAT_CA = (HANG_NGAY, QUAN_LY_GIAO, DE_XUAT)
-    NHAN = {HANG_NGAY: "Hằng ngày", QUAN_LY_GIAO: "Quản lý giao", DE_XUAT: "Đề xuất nhận"}
+    TAT_CA = (HANG_NGAY, QUAN_LY_GIAO, KE_HOACH, BAO_CAO, DE_XUAT)
+    NHAN = {HANG_NGAY: "Hằng ngày", QUAN_LY_GIAO: "Quản lý giao", DE_XUAT: "Đề xuất nhận",
+            KE_HOACH: "Tự lên kế hoạch", BAO_CAO: "Báo cáo"}
 
 
 class NguoiDung(UserMixin, db.Model):
@@ -324,6 +327,7 @@ class NguoiDung(UserMixin, db.Model):
     ma_lien_ket_zalo = db.Column(db.String(10))   # mã dùng 1 lần để liên kết tài khoản Zalo
     ma_lien_ket_han = db.Column(db.DateTime)
     bot_hoi_luc = db.Column(db.DateTime)          # lần gần nhất bot chủ động hỏi thăm tiến độ
+    hoi_ke_hoach_luc = db.Column(db.DateTime)  # lần cuối bot hỏi kế hoạch trong ngày
 
     bo_phan = db.relationship("BoPhan", back_populates="nhan_vien")
     ho_so = db.relationship("HoSoNhanVien", back_populates="nguoi_dung",

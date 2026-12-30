@@ -227,6 +227,9 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None, ten_
                    "họ nhắn riêng hoặc hỏi ở nhóm Quản lý.")
     else:
         ai = f"Tin từ nhóm Zalo của nhân viên {nd.ho_ten}, coi như {nd.ho_ten} đang nhắn."
+    if not nd.ra_lenh and nd.vai_tro not in (VaiTro.ADMIN, VaiTro.SEP):
+        from ke_hoach import huong_dan_tro_chuyen
+        ai += huong_dan_tro_chuyen()
     try:
         requests.post(f"{current_app.config['ZALO_API_BASE']}{token}/sendChatAction",
                       json={"chat_id": chat_id, "action": "typing"}, timeout=3)

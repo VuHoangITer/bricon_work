@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Kế hoạch của tôi · BRICON{% endblock %}
+{% set THU = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'] %}
+
+{% macro dong(ngay, ten='', gio='17:00', loi='') %}
+<div class="kh-dong{{ ' kh-dong--loi' if loi }}">
+  <input type="text" name="viec" value="{{ ten }}" maxlength="255" placeholder="Làm việc gì, bao nhiêu" aria-label="Tên việc">
+  <input type="time" name="gio" value="{{ gio }}" aria-label="Xong lúc">
+  <input type="hidden" name="ngay" value="{{ ngay }}">
+  <button type="button" class="nv-xoa" data-bo-dong aria-label="Bỏ dòng này">{{ bi('x', 'ic--sm') }}</button>
+  {% if loi %}<small>{{ loi }}</small>{% endif %}
+</div>
+{% endmacro %}
+
+{% block content %}
+<div><a class="quay-lai" href="{{ url_for('nhiem_vu.cua_toi') }}">{{ bi('chevron-left') }} Công việc của tôi</a></div>
+<div class="page-head"><div class="page-head-copy">
+  <h1>Kế hoạch của tôi</h1>
+  <p>Ghi việc bạn định làm và giờ xong. Tới ngày nào bot giao việc của ngày đó.</p>
+</div></div>
+<div class="tab-chip nv-che-do nv-che-do--2">
+  <a href="{{ url_for('nhiem_vu.ke_hoach_cua_toi') }}" class="{{ 'active' if not tuan_sau }}">Tuần này</a>
+  <a href="{{ url_for('nhiem_vu.ke_hoach_cua_toi', tuan='sau') }}" class="{{ 'active' if tuan_sau }}">Tuần sau</a>
+</div>
+
+{% if not cac_ngay %}
+<div class="the trong-rong">Tuần này không còn ngày làm việc nào. Bấm Tuần sau để lên kế hoạch tiếp.</div>
+{% else %}
+<form method="post" id="form-ke-hoach" action="{{ url_for('nhiem_vu.ke_hoach_cua_toi', tuan='sau' if tuan_sau else None) }}">
+  {% for o in cac_ngay %}
+  <section class="the kh-ngay">
+    <h2>{{ 'Hôm nay' if o.ngay == hom_nay else THU[o.ngay.weekday()] }}, {{ o.ngay.strftime('%d/%m') }}</h2>
+    {% for v in o.viec %}
+    <div class="kh-co">
+      <span class="kh-gio">{{ v.han.strftime('%H:%M') }}</span>
+      <span class="kh-ten">{{ v.tieu_de }} <small>{{ v.ma }} · {{ v.ten_trang_thai }}</small></span>
+      {% if duoc_bo(v, current_user) %}
+      <button type="submit" class="nv-xoa" form="bo-{{ v.id }}" aria-label="Bỏ việc {{ v.tieu_de }}">{{ bi('trash', 'ic--sm') }}</button>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <div data-dong>
+      {% for n in o.nhap %}{{ dong(o.ngay.isoformat(), n.ten, n.gio, n.loi) }}{% endfor %}
+    </div>
+    <button type="button" class="nut nut--phu nut--nho" data-them-dong="{{ o.ngay.isoformat() }}">{{ bi('plus', 'ic--sm') }} Thêm việc</button>
+  </section>
+  {% endfor %}
+  <button class="nut nut--vang nut--rong" type="submit">Lưu kế hoạch</button>
+</form>
+{% for o in cac_ngay %}{% for v in o.viec if duoc_bo(v, current_user) %}
+<form method="post" id="bo-{{ v.id }}" action="{{ url_for('nhiem_vu.bo_viec_ke_hoach', viec_id=v.id) }}" hidden
+      onsubmit="return confirm('Bỏ việc này khỏi kế hoạch?')">{% if tuan_sau %}<input type="hidden" name="tuan" value="sau">{% endif %}</form>
+{% endfor %}{% endfor %}
+<template id="mau-dong">{{ dong('') }}</template>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const f = document.getElementById('form-ke-hoach');
+  if (!f) return;
+  f.addEventListener('click', e => {
+    const them = e.target.closest('[data-them-dong]'), bo = e.target.closest('[data-bo-dong]');
+    if (them) {
+      const d = document.getElementById('mau-dong').content.firstElementChild.cloneNode(true);
+      d.querySelector('[name=ngay]').value = them.dataset.themDong;
+      const o = them.previousElementSibling;
+      const cuoi = o.lastElementChild?.querySelector('[name=gio]');
+      if (cuoi?.value) d.querySelector('[name=gio]').value = cuoi.value;
+      o.append(d);
+      d.querySelector('input').focus();
+    } else if (bo) bo.closest('.kh-dong').remove();
+  });
+  // Enter ở ô tên việc = thêm dòng mới, không gửi form
+  f.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || e.target.name !== 'viec') return;
+    e.preventDefault();
+    e.target.closest('section').querySelector('[data-them-dong]').click();
+  });
+})();
+</script>
+{% endblock %}

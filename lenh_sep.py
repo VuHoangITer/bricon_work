@@ -130,7 +130,7 @@ def _tim_viec(nd, ma=None, ten=None, tu_khoa=None, moi_nhat=None, trang_thai=_CH
         ds = [v for v in ds if k in _khong_dau(v.tieu_de)] or [
             v for v in ds if set(k.split()) <= set(_khong_dau(v.tieu_de).split())]
     if moi_nhat:  # "việc vừa giao" là việc sếp giao, không phải việc hằng ngày tự tạo
-        ds = [v for v in ds if v.nguon != NguonViec.HANG_NGAY][:1] or ds[:1]
+        ds = [v for v in ds if v.nguon == NguonViec.QUAN_LY_GIAO][:1] or ds[:1]
     if len(ds) == 1:
         return ds[0], None
     if not ds:

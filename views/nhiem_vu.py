@@ -15,6 +15,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user, login_required
 
 import services
+import ke_hoach
 import tu_dong_viec
 from extensions import db
 from models import (ChucVu, CongViec, DeXuatNhanViec, GiaiDoan, MucTieuTuan, NguoiDung, NguonViec,
@@ -178,6 +179,76 @@ def cua_toi():
         so_cho_luot=tu_dong_viec.so_viec_cho_luot(nd.id),
         NguonViec=NguonViec, TEN_THU=TEN_THU,
     )
+
+
+# ---------------------------------------------------------------------------
+# Kế hoạch ngày/tuần do nhân viên tự điền (link bot gửi mỗi sáng)
+# ---------------------------------------------------------------------------
+@bp.route("/ke-hoach", methods=["GET", "POST"])
+@login_required
+def ke_hoach_cua_toi():
+    if current_user.la_admin_sep:
+        flash("Trang này để nhân viên tự lên kế hoạch. Xem của mọi người ở Lịch làm việc nhân viên.", "info")
+        return redirect(url_for("nhiem_vu.lich_nhan_vien"))
+    hn = ngay_vn_hien_tai()
+    tuan_sau = request.args.get("tuan") == "sau"
+    dau = _dau_tuan(hn) + timedelta(days=7 if tuan_sau else 0)
+    ngay_lam = [d for d in (dau + timedelta(days=i) for i in range(7)) if d >= hn and not services.la_ngay_nghi(d)]
+
+    nhap: dict[date, list] = {}
+    if request.method == "POST":
+        ds = []
+        for ten, gio, ngay in zip(request.form.getlist("viec"), request.form.getlist("gio"),
+                                  request.form.getlist("ngay")):
+            if ten.strip():
+                try:
+                    d = date.fromisoformat(ngay)
+                except ValueError:
+                    d = None
+                ds.append({"tieu_de": ten, "gio_han": gio, "ngay": d if d in ngay_lam else None})
+        tao, hong = ke_hoach.nap(current_user._get_current_object(), ds[:100]) if ds else ([], [])
+        if tao:
+            flash(f"Đã lên {len(tao)} việc.", "success")
+        if not ds:
+            flash("Chưa ghi việc nào.", "error")
+        if not hong:
+            return redirect(url_for("nhiem_vu.ke_hoach_cua_toi", tuan="sau" if tuan_sau else None))
+        flash(f"{len(hong)} việc chưa lưu được, xem dòng báo đỏ.", "error")
+        for d, ly_do in hong:  # giữ lại chữ đã gõ để sửa
+            nhap.setdefault(d["ngay"] or (ngay_lam or [hn])[0], []).append(
+                {"ten": d["tieu_de"], "gio": d["gio_han"], "loi": ly_do})
+
+    viec = {}
+    if ngay_lam:
+        for v in CongViec.query.filter(
+                CongViec.nguoi_nhan_id == current_user.id, CongViec.trang_thai != TrangThai.HUY,
+                CongViec.han >= datetime.combine(ngay_lam[0], datetime.min.time()),
+                CongViec.han < datetime.combine(ngay_lam[-1] + timedelta(days=1), datetime.min.time()),
+        ).order_by(CongViec.han, CongViec.id):
+            # Việc quản lý giao mà chưa tới lượt thì chưa cho xem trước
+            if v.nguon == NguonViec.KE_HOACH or v.trang_thai != TrangThai.XEP_HANG:
+                viec.setdefault(v.han.date(), []).append(v)
+    trong = {"ten": "", "gio": ke_hoach.GIO_HAN_MAC_DINH, "loi": ""}
+    cac_ngay = [{"ngay": d, "viec": viec.get(d, []),
+                 "nhap": nhap.get(d) or [trong] * (0 if viec.get(d) else 3 if d == ngay_lam[0] else 1)}
+                for d in ngay_lam]
+    return render_template("ke_hoach.html", cac_ngay=cac_ngay, hom_nay=hn, tuan_sau=tuan_sau,
+                           duoc_bo=ke_hoach.duoc_bo)
+
+
+@bp.route("/ke-hoach/<int:viec_id>/bo", methods=["POST"])
+@login_required
+def bo_viec_ke_hoach(viec_id):
+    v = db.session.get(CongViec, viec_id) or abort(404)
+    if v.nguoi_nhan_id != current_user.id:
+        abort(403)
+    if ke_hoach.duoc_bo(v, current_user):
+        v.trang_thai = TrangThai.HUY
+        db.session.commit()
+        flash(f"Đã bỏ {v.ma} khỏi kế hoạch.", "success")
+    else:
+        flash("Việc này đã giao rồi nên không tự bỏ được. Nhờ quản lý huỷ giúp.", "error")
+    return redirect(url_for("nhiem_vu.ke_hoach_cua_toi", tuan=request.form.get("tuan") or None))
 
 
 # ---------------------------------------------------------------------------

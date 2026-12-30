@@ -133,8 +133,10 @@ def giao_viec_ke_tiep(nv_id: int) -> list[CongViec]:
     da_giao = [v for v in hang if v.han and bay_gio < v.han <= moc_gap and _giao(v, bay_gio)]
     con = [v for v in hang if v not in da_giao and v.trang_thai == TrangThai.XEP_HANG]
     gio, phut = current_app.config["GIO_RA"]
+    # Báo cáo cuối ngày nằm chờ tới giờ nộp, không chặn việc khác
     if con and GIO_BAT_DAU_GIAO <= bay_gio.time() <= gio_trong_ngay(gio, phut):
         dang_lam = CongViec.query.filter(CongViec.nguoi_nhan_id == nv_id,
+                                         CongViec.nguon != NguonViec.BAO_CAO,
                                          CongViec.trang_thai.in_(TrangThai.CHUA_XONG)).all()
         if not _bi_chan(con[0], dang_lam) and _giao(con[0], bay_gio):
             da_giao.append(con[0])
@@ -278,6 +280,9 @@ def _soan_bai_cham(v: CongViec) -> dict:
         du_lieu["tep_hong"] = hong
     if loi or bo_qua:
         du_lieu["tep_he_thong_chua_gui_cho_ban"] = f"{len(loi) + bo_qua} tệp, đừng trừ điểm vì các tệp này"
+    if v.nguon == NguonViec.BAO_CAO:
+        from ke_hoach import du_lieu_cham_bao_cao
+        du_lieu.update(du_lieu_cham_bao_cao(v))
     truoc = v.danh_gia_theo_lan(v.lan_gui - 1) if v.lan_gui > 1 else None
     if truoc and truoc.ghi_chu:
         du_lieu["ly_do_bi_tra_lam_lai_lan_truoc"] = truoc.ghi_chu[:1000]
@@ -383,6 +388,9 @@ def _cham(viec_id: int, lan: int) -> tuple[DanhGia | None, str | None, bool]:
         return None, None, False
     bai = _soan_bai_cham(v)
     he_thong = _HUONG_DAN_CHAM + _bai_hoc_tu_sep(v)
+    if v.nguon == NguonViec.BAO_CAO:
+        from ke_hoach import HUONG_DAN_CHAM_BAO_CAO
+        he_thong = _HUONG_DAN_CHAM + HUONG_DAN_CHAM_BAO_CAO + _bai_hoc_tu_sep(v)
     db.session.commit()  # trả kết nối CSDL trong lúc chờ OpenAI
     if bai.get("loi"):
         return None, bai["loi"], False
@@ -562,14 +570,15 @@ def chay_dinh_ky():
             if so:
                 cham_viec(vid, lan)
 
+    import ke_hoach
     from bot_zalo import doc_thuc
-    try:
-        # Chạy thử ở máy cá nhân thì không nhắn vào nhóm Zalo thật
-        if current_app.config["BASE_URL"].startswith("https://"):
-            doc_thuc()
-    except Exception:  # noqa: BLE001 — hỏi thăm lỗi không được làm hỏng việc chấm
-        db.session.rollback()
-        current_app.logger.exception("Bot đốc thúc lỗi")
+    # Chạy thử ở máy cá nhân thì không nhắn vào nhóm Zalo thật
+    for ham in (ke_hoach.chay, doc_thuc) if current_app.config["BASE_URL"].startswith("https://") else ():
+        try:
+            ham()
+        except Exception:  # noqa: BLE001 — hỏi thăm lỗi không được làm hỏng việc chấm
+            db.session.rollback()
+            current_app.logger.exception("Bot nhắn chủ động lỗi ở %s", ham.__module__)
 
     chay_lo_cham()  # lô việc tồn còn dở
 

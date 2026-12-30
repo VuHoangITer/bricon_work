@@ -186,6 +186,16 @@
     <label class="bot-tuy-chon"><input type="checkbox" name="bot_doc_thuc" {{ 'checked' if bot_doc_thuc }}>
       <span><b>Chủ động hỏi tiến độ, nhắc việc</b>
       <small>Ngày làm việc, 9:30–11:15 và 14:00–16:15, mỗi người tối đa 1 lần mỗi buổi. Chỉ hỏi người đã chấm công vào và còn việc tới hạn, chưa mở xem hoặc phải làm lại. Nhóm Quản lý được nhắc những thứ chờ duyệt quá 4 tiếng.</small></span></label>
+    <label class="bot-tuy-chon"><input type="checkbox" name="ke_hoach_dau_ngay" {{ 'checked' if ke_hoach_dau_ngay }}>
+      <span><b>Đầu ngày hỏi kế hoạch</b>
+      <small>Từ 8:00, bot hỏi nhân viên không có việc định kỳ hôm nay làm gì, đầu tuần thì hỏi cả tuần. Họ nhắn lại hoặc bấm link để điền. Chưa trả lời thì nhắc thêm 1 lần trước 11:30.</small></span></label>
+    <label class="bot-tuy-chon"><input type="checkbox" name="bao_cao_cuoi_ngay" {{ 'checked' if bao_cao_cuoi_ngay }}>
+      <span><b>Báo cáo cuối ngày</b>
+      <small>Mọi tài khoản vai trò Nhân viên đang đi làm. Bot đọc file Word cả chữ lẫn ảnh rồi chấm. Quá hạn không nộp thì tự đóng 0 sao.</small></span></label>
+    <div class="hang" style="margin:0 0 14px 28px">
+      <div class="o-nhap" style="margin:0"><label for="bc-giao">Nhắc làm lúc</label><input id="bc-giao" type="time" name="bao_cao_gio_giao" value="{{ gio_bao_cao[0].strftime('%H:%M') }}"></div>
+      <div class="o-nhap" style="margin:0"><label for="bc-han">Hạn nộp</label><input id="bc-han" type="time" name="bao_cao_gio_han" value="{{ gio_bao_cao[1].strftime('%H:%M') }}"></div>
+    </div>
     <button class="nut" type="submit">Lưu</button>
   </form>
   <div class="goi-y" style="margin-top:10px">Model đang dùng: <b>{{ model_ai }}</b>{% if model_tro_ly != model_ai %} · Trợ lý AI: <b>{{ model_tro_ly }}</b>{% endif %}</div>

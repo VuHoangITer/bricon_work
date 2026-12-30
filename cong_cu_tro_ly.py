@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 
 import services
 from extensions import db
+from ke_hoach import nap_ke_hoach
 from models import (BienBanPhat, ChamCong, CongViec, DonTu, GhiNhoAI, NguoiDung, ThanhToanCongNo, ThongBao,
                     TrangThai, VaiTro, gio_vn_hien_tai, ngay_vn_hien_tai)
 
@@ -325,6 +326,14 @@ _KHAI_BAO = [
      {"noi_dung": ("string", "Điều cần nhớ"),
       "loai": ("string", "cach_cham nếu là quy tắc chấm sao công việc, còn lại kien_thuc"),
       "chi_quan_ly": ("boolean", "true nếu nhắc tới tiền, lương, đánh giá về một người, hoặc chuyện chỉ quản lý nên biết")}),
+    (nap_ke_hoach, "Nhân viên nói mình SẼ làm gì hôm nay, ngày mai hoặc trong tuần thì nạp thành công việc của chính họ. "
+     "Không dùng cho việc đã làm xong hay việc giao cho người khác.",
+     {"viec": ({"type": "array", "items": {"type": "object", "properties": {
+         "tieu_de": {"type": "string", "description": "Tên việc ngắn gọn, giữ số lượng họ nói"},
+         "ngay": {"type": "string", "description": "YYYY-MM-DD"},
+         "gio_han": {"type": "string", "description": "Giờ phải xong HH:MM; họ không nói thì bỏ trống"},
+         "mo_ta": {"type": "string", "description": "Chi tiết thêm nếu họ có nói"}},
+         "required": ["tieu_de", "ngay"]}}, "Mỗi việc của mỗi ngày là 1 phần tử")}),
     (bao_chua_biet, "Gọi khi được hỏi về công ty/quy trình/sản phẩm mà không có dữ liệu để trả lời, để sếp bổ sung.",
      {"cau_hoi": ("string", "Câu hỏi, viết gọn và đầy đủ")}),
     (nhan_sep, "Chuyển lời tới nhóm Quản lý khi nhân viên báo vướng mắc cần sếp xử lý, hoặc nhờ nhắn sếp. Nếu họ "
@@ -334,7 +343,7 @@ _KHAI_BAO = [
 
 KHAI_BAO_CONG_CU = [{"type": "function", "function": {
     "name": ham.__name__, "description": mo_ta,
-    "parameters": {"type": "object", "properties": {k: {"type": kieu, "description": mt}
+    "parameters": {"type": "object", "properties": {k: {**(kieu if isinstance(kieu, dict) else {"type": kieu}), "description": mt}
                                                     for k, (kieu, mt) in tham_so.items()}},
 }} for ham, mo_ta, tham_so in _KHAI_BAO]
 CAC_HAM = {ham.__name__: ham for ham, _, _ in _KHAI_BAO}

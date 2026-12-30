@@ -166,6 +166,89 @@ def _anh_trong_zip(z: zipfile.ZipFile, toi_da: int, tien_to: str = "") -> list[d
     return kq
 
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_SO_ANH_WORD = 12
+_KY_HIEU = {"F0FC": "✓", "F0FE": "✓", "F052": "✓", "F0FB": "✗", "F0FD": "✗"}   # dấu tick Wingdings
+
+
+def _word(z: zipfile.ZipFile) -> list[dict]:
+    """Đọc Word theo đúng thứ tự trên trang, ảnh nằm cạnh đoạn chữ của nó —
+    để biết ảnh nào làm bằng chứng cho việc nào. Mỗi hàng của bảng 1 dòng."""
+    from xml.etree import ElementTree
+    try:
+        xml = z.read("word/document.xml")
+        if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:  # Word thật không bao giờ có
+            raise TepHong("tệp Word bị hỏng, không mở được")
+        goc = ElementTree.fromstring(xml)
+    except (KeyError, ElementTree.ParseError, RuntimeError) as e:
+        raise TepHong("tệp Word bị hỏng, không mở được") from e
+    try:
+        lien_ket = {r.get("Id"): r.get("Target") or "" for r in
+                    ElementTree.fromstring(z.read("word/_rels/document.xml.rels"))}
+    except (KeyError, ElementTree.ParseError, RuntimeError):
+        lien_ket = {}
+    kq, dem_chu, dem = [], [], {"chu": 0, "anh": 0, "gui": 0}
+
+    def xa_chu():
+        chu = re.sub(r"[ \t]*\n\s*", "\n", "".join(dem_chu)).strip()
+        dem_chu.clear()
+        con = _TOI_DA_CHU - dem["chu"]
+        if chu and con > 0:
+            kq.append(_chu(chu[:con]))
+            dem["chu"] += len(chu)
+
+    def them_anh(rid):
+        dich = lien_ket.get(rid, "")
+        try:
+            du_lieu = z.read(dich.lstrip("/") if dich.startswith("/") else "word/" + dich)
+        except (KeyError, RuntimeError):
+            return  # ảnh liên kết từ ngoài, không nằm trong tệp
+        dem["anh"] += 1
+        if dem["gui"] >= _SO_ANH_WORD:
+            dem_chu.append(f" (Ảnh {dem['anh']}: có trong tệp nhưng hệ thống không gửi cho bạn, đừng trừ điểm) ")
+            return
+        try:
+            hinh = _anh(io.BytesIO(du_lieu))
+        except TepHong:
+            dem_chu.append(f" (Ảnh {dem['anh']}: không mở được) ")
+            return
+        dem_chu.append(f" (Ảnh {dem['anh']} bên dưới)")
+        xa_chu()
+        kq.append(hinh)
+        dem["gui"] += 1
+
+    def di(nut, trong_o=False):
+        the = nut.tag if isinstance(nut.tag, str) else ""
+        ten = the.rsplit("}", 1)[-1]
+        if ten in ("Fallback", "instrText", "delText", "pPr", "rPr"):
+            return  # bản chép lại cho Word cũ, mã trường, chữ đã xoá
+        if the == _W + "t":
+            dem_chu.append(nut.text or "")
+        elif the == _W + "sym":
+            dem_chu.append(_KY_HIEU.get((nut.get(_W + "char") or "").upper(), ""))
+        elif the in (_W + "tab", _W + "br", _W + "cr"):
+            dem_chu.append(" " if trong_o or the == _W + "tab" else "\n")
+        elif ten in ("blip", "imagedata"):
+            them_anh(nut.get(_R + "embed") or nut.get(_R + "id"))
+        else:
+            for con in nut:
+                di(con, trong_o or the == _W + "tc")
+            if the == _W + "tc":
+                dem_chu.append(" | ")
+            elif the == _W + "tr" or (the == _W + "p" and not trong_o):
+                dem_chu.append("\n")
+            elif the == _W + "p":
+                dem_chu.append(" ")
+
+    try:
+        di(goc)
+    except RecursionError as e:
+        raise TepHong("tệp Word bị hỏng, không mở được") from e
+    xa_chu()
+    return kq
+
+
 def _tai_lieu(ten: str, du_lieu: bytes, trong_zip: bool = False) -> list[dict]:
     duoi = os.path.splitext(ten)[1].lower()
     if duoi == ".pdf":
@@ -180,15 +263,7 @@ def _tai_lieu(ten: str, du_lieu: bytes, trong_zip: bool = False) -> list[dict]:
         phan = [_chu(du_lieu.decode("utf-8", "replace")[:_TOI_DA_CHU])] if du_lieu.strip() else []
     elif duoi == ".docx":
         with _mo_zip(du_lieu) as z:
-            try:
-                xml = z.read("word/document.xml").decode("utf-8", "replace")
-            except KeyError as e:
-                raise TepHong("tệp Word bị hỏng, không mở được") from e
-            import html
-            chu = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</w:p>|<w:br[^>]*>", "\n",
-                                                              re.sub(r"</w:tc>", " | ", xml))))
-            chu = re.sub(r"\n\s*\n+", "\n", chu).strip()
-            phan = ([_chu(chu[:_TOI_DA_CHU])] if chu else []) + _anh_trong_zip(z, 3, "word/media/")
+            phan = _word(z)
     elif duoi == ".xlsx":
         from openpyxl import load_workbook
         with _mo_zip(du_lieu) as z:

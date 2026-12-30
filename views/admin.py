@@ -9,6 +9,7 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 from flask_login import current_user, login_required
 
 import dich_vu_ai
+import ke_hoach
 import services
 from extensions import db
 from models import (HoSoNhanVien, LoaiDinhKem, LoaiHoSo, AnhSanPhamAI, BoPhan, BotZalo, ChamCong, ChucVu, CongViec,
@@ -631,6 +632,8 @@ def _trang_thiet_lap(muc: str):
                            giao_tung_viec=services.lay_cai_dat("giao_tung_viec", "1") == "1",
                            bot_zalo_tra_loi=services.lay_cai_dat("bot_zalo_tra_loi", "1") == "1",
                            bot_doc_thuc=services.lay_cai_dat("bot_doc_thuc", "1") == "1",
+                           ke_hoach_dau_ngay=ke_hoach.bat_hoi_dau_ngay(), bao_cao_cuoi_ngay=ke_hoach.bat_bao_cao(),
+                           gio_bao_cao=ke_hoach.gio_bao_cao(),
                            model_ai=current_app.config["OPENAI_MODEL"],
                            model_tro_ly=(current_app.config["OPENAI_MODEL_TRO_LY"]
                                          or current_app.config["OPENAI_MODEL"]),
@@ -733,7 +736,13 @@ def luu_bot_cong_viec():
     giao = request.form.get("giao_tung_viec") == "on"
     services.dat_cai_dat("ai_tu_cham", "1" if request.form.get("ai_tu_cham") == "on" else "0")
     services.dat_cai_dat("giao_tung_viec", "1" if giao else "0")
-    for khoa in ("bot_zalo_tra_loi", "bot_doc_thuc"):
+    gio_giao, gio_han = (ke_hoach.doc_gio(request.form.get(k)) for k in ("bao_cao_gio_giao", "bao_cao_gio_han"))
+    if gio_giao and gio_han and gio_giao < gio_han:
+        services.dat_cai_dat("bao_cao_gio_giao", f"{gio_giao:%H:%M}")
+        services.dat_cai_dat("bao_cao_gio_han", f"{gio_han:%H:%M}")
+    elif "bao_cao_gio_giao" in request.form:
+        flash("Giờ báo cáo chưa đổi: giờ nhắc phải trước giờ hạn.", "error")
+    for khoa in ("bot_zalo_tra_loi", "bot_doc_thuc", "ke_hoach_dau_ngay", "bao_cao_cuoi_ngay"):
         services.dat_cai_dat(khoa, "1" if request.form.get(khoa) == "on" else "0")
     db.session.commit()
     so = 0 if giao else tu_dong_viec.tha_het_hang_cho()
