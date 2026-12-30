@@ -276,26 +276,28 @@ def _chuyen_nguoi_cham(viec_id: int, lan: int, ly_do: str):
         db.session.commit()
 
 
-def cham_viec(viec_id: int, lan: int):
-    """AI chấm 1 lần nộp rồi báo Zalo cho nhân viên + sếp."""
+def _cham(viec_id: int, lan: int) -> tuple[DanhGia | None, str | None, bool]:
+    """Chấm và ghi điểm 1 lần nộp, KHÔNG nhắn Zalo.
+    Trả về (đánh giá, lý do bot không chấm được, có phải do lỗi gọi AI).
+    (None, None, False) = việc đã được xử lý ở nơi khác, bỏ qua."""
     from dich_vu_ai import _goi_chatgpt_tin_nhan
     v = db.session.get(CongViec, viec_id)
     if not v or v.trang_thai != TrangThai.CHO_DUYET or v.lan_gui != lan:
-        return
+        return None, None, False
     noi_dung, so_anh, ly_do = _soan_bai_cham(v)
     db.session.commit()  # trả kết nối CSDL trong lúc chờ OpenAI
-    if not ly_do:
-        van_ban, loi, so_token = _goi_chatgpt_tin_nhan(
-            [{"role": "system", "content": _HUONG_DAN_CHAM}, {"role": "user", "content": noi_dung}],
-            dang_json=True, muc_suy_luan="medium", thoi_gian_cho=120)
-        if loi:
-            current_app.logger.warning("AI chấm việc %s lỗi: %s", viec_id, loi)
-            ly_do = "không gọi được AI lúc này"
-        else:
-            current_app.logger.info("AI chấm việc %s: %s token", viec_id, so_token)
-            sao, nhan_xet, ly_do = _doc_ket_qua(van_ban, so_anh)
     if ly_do:
-        return _chuyen_nguoi_cham(viec_id, lan, ly_do)
+        return None, ly_do, False
+    van_ban, loi, so_token = _goi_chatgpt_tin_nhan(
+        [{"role": "system", "content": _HUONG_DAN_CHAM}, {"role": "user", "content": noi_dung}],
+        dang_json=True, muc_suy_luan="medium", thoi_gian_cho=120)
+    if loi:
+        current_app.logger.warning("AI chấm việc %s lỗi: %s", viec_id, loi)
+        return None, "không gọi được AI lúc này", True
+    current_app.logger.info("AI chấm việc %s: %s token", viec_id, so_token)
+    sao, nhan_xet, ly_do = _doc_ket_qua(van_ban, so_anh)
+    if ly_do:
+        return None, ly_do, False
 
     # Chỉ ghi điểm nếu việc VẪN đang chờ duyệt đúng lần nộp này — sếp có thể
     # đã chấm tay trong lúc bot đang đọc ảnh.
@@ -304,14 +306,106 @@ def cham_viec(viec_id: int, lan: int):
          "ai_cham": "xong"}, synchronize_session=False)
     if not so:
         db.session.rollback()
-        return
+        return None, None, False
     v = db.session.get(CongViec, viec_id)
     dg = DanhGia(cong_viec_id=viec_id, nguoi_danh_gia_id=v.nguoi_giao_id, lan_gui=lan, ket_qua="dat",
                  so_sao=sao, ghi_chu=nhan_xet, boi_ai=True)
     db.session.add(dg)
     db.session.commit()
-    services.bao_bot_cham(v, dg)
+    return dg, None, False
+
+
+def cham_viec(viec_id: int, lan: int):
+    """AI chấm 1 lần nộp rồi báo Zalo cho nhân viên + sếp."""
+    dg, ly_do, _ = _cham(viec_id, lan)
+    if ly_do:
+        _chuyen_nguoi_cham(viec_id, lan, ly_do)
+    elif dg:
+        services.bao_bot_cham(dg.cong_viec, dg)
+        db.session.commit()
+
+
+# ---- Chấm hàng loạt việc tồn -----------------------------------------------
+_KHOA_CHAM_LO = 726120  # khoá Postgres: chỉ 1 tiến trình chấm lô tại 1 thời điểm
+_SO_LOI_AI_THI_DUNG = 3
+
+
+def xep_lo_cham(ds: list[CongViec]) -> int:
+    """Đưa các việc đang chờ duyệt vào lô cho bot chấm (chạy nền). Bỏ qua
+    việc bot đang chấm dở. Trả về số việc đã xếp."""
+    ds = [v for v in ds if v.trang_thai == TrangThai.CHO_DUYET and not v.bot_dang_cham]
+    for v in ds:
+        v.ai_cham = "cho_lo"
     db.session.commit()
+    if ds:
+        _chay_nen(chay_lo_cham)
+    return len(ds)
+
+
+def _lo_con_lai():
+    return CongViec.query.filter_by(trang_thai=TrangThai.CHO_DUYET, ai_cham="cho_lo")
+
+
+def chay_lo_cham():
+    """Chấm lần lượt cả lô, xong người nào gửi người đó 1 tin gộp, hết lô thì
+    gửi nhóm Quản lý 1 tin tổng kết. App khởi động lại giữa chừng thì lần
+    chạy định kỳ sau làm tiếp phần còn lại."""
+    if not _lo_con_lai().first():
+        return
+    khoa = db.engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        if not khoa.execute(db.text("SELECT pg_try_advisory_lock(:k)"), {"k": _KHOA_CHAM_LO}).scalar():
+            return
+        try:
+            _chay_lo()
+        finally:
+            db.session.rollback()
+            khoa.execute(db.text("SELECT pg_advisory_unlock(:k)"), {"k": _KHOA_CHAM_LO})
+    finally:
+        khoa.close()
+
+
+def _chay_lo():
+    tong: dict[str, dict] = {}
+    loi_lien_tiep = 0
+    while loi_lien_tiep < _SO_LOI_AI_THI_DUNG:
+        dau = _lo_con_lai().order_by(CongViec.nguoi_nhan_id, CongViec.id).first()
+        if not dau:
+            break
+        nv_id = dau.nguoi_nhan_id
+        da_cham, can_nguoi = [], 0
+        while loi_lien_tiep < _SO_LOI_AI_THI_DUNG:
+            v = _lo_con_lai().filter_by(nguoi_nhan_id=nv_id).order_by(CongViec.id).first()
+            if not v:
+                break
+            vid, lan = v.id, v.lan_gui
+            dg, ly_do, loi_ai = _cham(vid, lan)
+            if loi_ai:
+                loi_lien_tiep += 1
+                continue  # vẫn nằm trong lô, thử lại
+            loi_lien_tiep = 0
+            if dg:
+                da_cham.append(dg)
+            elif ly_do:
+                can_nguoi += 1
+                CongViec.query.filter_by(id=vid, lan_gui=lan, trang_thai=TrangThai.CHO_DUYET).update(
+                    {"ai_cham": "can_nguoi"}, synchronize_session=False)
+                db.session.commit()
+        nv = db.session.get(NguoiDung, nv_id)
+        if da_cham:
+            services.bao_bot_cham_lo(nv, da_cham)
+            db.session.commit()
+        if da_cham or can_nguoi:
+            tong[nv.ho_ten] = {"sao": [d.so_sao for d in da_cham], "can_nguoi": can_nguoi}
+
+    # AI lỗi liên tục (hết tiền, sai key, mất mạng) -> trả phần còn lại về
+    # chờ người chấm, không lặp gọi mãi.
+    bo_do = _lo_con_lai().update({"ai_cham": None}, synchronize_session=False) \
+        if loi_lien_tiep >= _SO_LOI_AI_THI_DUNG else 0
+    db.session.commit()
+    if tong or bo_do:
+        services.bao_tong_ket_lo_cham(tong, bo_do)
+        db.session.commit()
 
 
 def sau_khi_nop(viec: CongViec, so_tep: int) -> bool:
@@ -367,6 +461,8 @@ def chay_dinh_ky():
             db.session.commit()
             if so:
                 cham_viec(vid, lan)
+
+    chay_lo_cham()  # lô việc tồn còn dở
 
 
 _lan_chay_cuoi = 0.0

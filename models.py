@@ -634,7 +634,7 @@ class CongViec(db.Model):
                       server_default=NguonViec.QUAN_LY_GIAO, index=True)
     da_nhac_sap_qua_han = db.Column(db.Boolean, default=False, nullable=False)  # tránh nhắc lặp lại
     giao_luc = db.Column(db.DateTime)      # lúc bot giao cho nhân viên (việc từng xếp hàng)
-    ai_cham = db.Column(db.String(20))     # dang_cham / cham_lai / xong / can_nguoi
+    ai_cham = db.Column(db.String(20))     # dang_cham / cham_lai / cho_lo / xong / can_nguoi
 
     nguoi_giao = db.relationship("NguoiDung", foreign_keys=[nguoi_giao_id])
     nguoi_nhan = db.relationship("NguoiDung", foreign_keys=[nguoi_nhan_id])
@@ -697,7 +697,7 @@ class CongViec(db.Model):
 
     @property
     def bot_dang_cham(self) -> bool:
-        return self.trang_thai == TrangThai.CHO_DUYET and self.ai_cham in ("dang_cham", "cham_lai")
+        return self.trang_thai == TrangThai.CHO_DUYET and self.ai_cham in ("dang_cham", "cham_lai", "cho_lo")
 
     @property
     def lich_su_danh_gia_lai(self):

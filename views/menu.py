@@ -180,7 +180,11 @@ def can_duyet():
     if tab not in dem:
         # Mặc định mở tab đầu tiên đang có mục chờ
         tab = next((k for k in ("don", "viec", "de_xuat", "tam_ung") if dem[k]), "don")
-    return render_template("can_duyet.html", ds=ds, dem=dem, tab=tab)
+    import services
+    return render_template("can_duyet.html", ds=ds, dem=dem, tab=tab,
+                           co_ai=bool(services.lay_cai_dat("openai_api_key")),
+                           so_dang_cham=sum(v.bot_dang_cham for v in ds["viec"]),
+                           so_bot_cham=sum(not v.bot_dang_cham and v.ai_cham != "can_nguoi" for v in ds["viec"]))
 
 
 @bp.route("/cong-viec")

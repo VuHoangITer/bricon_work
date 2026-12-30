@@ -922,6 +922,29 @@ def xoa_viec(viec_id):
     return redirect(url_for("tasks.danh_sach"))
 
 
+@bp.route("/viec/bot-cham-nhieu", methods=["POST"])
+@login_required
+def bot_cham_nhieu():
+    """Cho bot chấm các việc đang chờ duyệt: việc đã tick, hoặc tất cả việc
+    chờ current_user duyệt (trừ việc bot đã xem mà không chấm được)."""
+    from views.menu import danh_sach_can_duyet
+    ve = redirect(url_for("menu.can_duyet", tab="viec"))
+    if not services.lay_cai_dat("openai_api_key"):
+        flash("Chưa có OpenAI API key nên bot chưa chấm được.", "error")
+        return ve
+    if request.form.get("tat_ca") == "1":
+        ds = [v for v in danh_sach_can_duyet()["viec"] if v.ai_cham != "can_nguoi"]
+    else:
+        ids = {int(x) for x in request.form.getlist("viec_id") if x.isdigit()}
+        ds = [v for v in CongViec.query.filter(CongViec.id.in_(ids or [-1])) if current_user.duoc_duyet_viec(v)]
+    so = tu_dong_viec.xep_lo_cham(ds)
+    if so:
+        flash(f"Bot đang chấm {so} việc. Bạn cứ làm việc khác, chấm xong nhóm Quản lý sẽ có tin tổng kết.", "success")
+    else:
+        flash("Không có việc nào để bot chấm: chưa tick, hoặc bot đang chấm / đã xem mà không chấm được.", "error")
+    return ve
+
+
 @bp.route("/viec/danh-gia-nhieu", methods=["POST"])
 @login_required
 def danh_gia_nhieu():

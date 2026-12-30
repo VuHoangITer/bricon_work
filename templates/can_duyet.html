@@ -48,6 +48,15 @@
 
 {% elif tab == 'viec' %}
   {% if ds.viec %}
+  {% if co_ai %}
+  <form class="the cd-bot" id="form-bot-cham" method="post" action="{{ url_for('tasks.bot_cham_nhieu') }}">
+    <input type="hidden" name="tat_ca" value="1">
+    <span class="cd-bot-chu"><b>{{ bi('sparkles', 'ic--sm') }} Cho bot chấm</b>
+      <small>{% if so_dang_cham %}Bot đang chấm, còn {{ so_dang_cham }} việc. Tải lại trang để xem tiến độ.
+      {% else %}Bot xem ảnh, ghi chú từng việc rồi cho sao và nhận xét riêng.{% endif %}</small></span>
+    {% if so_bot_cham %}<button class="nut nut--nho" type="submit" data-bot-nut data-tong="{{ so_bot_cham }}">Chấm tất cả {{ so_bot_cham }} việc</button>{% endif %}
+  </form>
+  {% endif %}
   <form class="the cd-nhanh" id="form-danh-gia-nhanh" method="post" action="{{ url_for('tasks.danh_gia_nhieu') }}" data-dgn>
     <input type="hidden" name="tiep" value="{{ url_for('menu.can_duyet', tab='viec') }}">
     <div class="cd-nhanh-dau">{{ bi('sparkles', 'ic--sm') }} <b>Đánh giá nhanh</b> — chấm cùng số sao cho nhiều việc</div>
@@ -76,7 +85,7 @@
         {{ avatar(v.nguoi_nhan, cls="don-avatar") }}
         <span class="cd-dong-ten">
           <b><span class="cd-ma">[{{ v.ma }}]</span> {{ v.tieu_de }}</b>
-          <small>{{ v.nguoi_nhan.ho_ten }}{% if v.gui_doi_chung_luc %} · nộp {{ v.gui_doi_chung_luc.strftime('%H:%M %d/%m') }}{% endif %}</small>
+          <small>{{ v.nguoi_nhan.ho_ten }}{% if v.gui_doi_chung_luc %} · nộp {{ v.gui_doi_chung_luc.strftime('%H:%M %d/%m') }}{% endif %}{% if v.bot_dang_cham %} · bot đang chấm{% elif v.ai_cham == 'can_nguoi' %} · bot không chấm được{% endif %}</small>
         </span>
         <span class="nut nut--xanh nut--nho">Đánh giá</span>
       </a>
@@ -132,16 +141,29 @@
 (function () {
   var f = document.querySelector('[data-dgn]'); if (!f) return;
   var o = document.querySelectorAll('[data-dgn-o]'), dem = f.querySelector('[data-dgn-dem]'),
+      nutBot = document.querySelector('[data-bot-nut]'),
       nhan = f.querySelector('[data-dgn-nhan]'), tatCa = document.querySelector('[data-dgn-tat-ca]');
   function capNhat() {
     var n = 0; o.forEach(function (x) { n += x.checked; });
     dem.textContent = n;
+    if (nutBot) nutBot.textContent = n ? 'Chấm ' + n + ' việc đã tick' : 'Chấm tất cả ' + nutBot.dataset.tong + ' việc';
     if (n && f.querySelector('[name=tat_ca][value="1"]').checked) f.querySelector('[name=tat_ca][value="0"]').checked = true;
   }
   o.forEach(function (x) { x.addEventListener('change', capNhat); });
   if (tatCa) tatCa.addEventListener('change', function () { o.forEach(function (x) { x.checked = tatCa.checked; }); capNhat(); });
   f.querySelectorAll('[name=so_sao]').forEach(function (r) {
     r.addEventListener('change', function () { nhan.textContent = r.dataset.nhan; });
+  });
+  // Bot chấm: có tick thì chấm việc đã tick, không tick thì chấm tất cả
+  if (nutBot) nutBot.form.addEventListener('submit', function (e) {
+    var fb = nutBot.form, n = +dem.textContent;
+    if (!confirm('Cho bot chấm ' + (n || nutBot.dataset.tong) + ' công việc?\nMỗi nhân viên nhận 1 tin Zalo gộp, điểm tính vào KPI. Bạn vẫn sửa lại sao được.')) { e.preventDefault(); return; }
+    fb.querySelectorAll('[name=viec_id]').forEach(function (x) { x.remove(); });
+    fb.querySelector('[name=tat_ca]').value = n ? '0' : '1';
+    o.forEach(function (x) {
+      if (!x.checked) return;
+      var h = document.createElement('input'); h.type = 'hidden'; h.name = 'viec_id'; h.value = x.value; fb.appendChild(h);
+    });
   });
   f.addEventListener('submit', function (e) {
     var sao = f.querySelector('[name=so_sao]:checked'), tc = f.querySelector('[name=tat_ca]:checked').value === '1';

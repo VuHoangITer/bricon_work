@@ -1381,6 +1381,9 @@ body.cn-bat .content-wrap { padding-bottom:110px; }
 .cn-thanh .nut--phu .ic { color:#fff; }
 body.cn-bat a.viec-the { padding-left:44px !important; }
 /* Đánh giá nhanh */
+.cd-bot { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.cd-bot-chu { flex:1 1 220px; }
+.cd-bot-chu small { display:block; color:var(--muc-mo); font-size:.8rem; margin-top:2px; }
 .cd-nhanh { display:flex; flex-direction:column; gap:10px; border:1.5px solid var(--chinh); background:#fffaf0; }
 .cd-nhanh-dau { display:flex; align-items:center; gap:6px; font-size:.9rem; color:var(--chinh-dam); }
 .cd-sao { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; }

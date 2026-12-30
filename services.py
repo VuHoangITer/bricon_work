@@ -1880,6 +1880,36 @@ def bao_bot_cham(viec: CongViec, dg: DanhGia):
         gui_cho_nhan_vien(giao, nd, viec)
 
 
+def bao_bot_cham_lo(nv: NguoiDung, ds: list[DanhGia]):
+    """1 tin gộp cho nhân viên khi bot chấm nhiều việc tồn cùng lúc."""
+    tb = sum(d.so_sao for d in ds) / len(ds)
+    nd = (f"🤖 Bot đã chấm {len(ds)} công việc của bạn (TB {tb:.1f}★)\n\n"
+          + "\n".join(f"• {d.so_sao}★ [{d.cong_viec.ma}] {d.cong_viec.tieu_de}" for d in ds[:15])
+          + (f"\n… và {len(ds) - 15} việc khác" if len(ds) > 15 else "")
+          + f"\n\nXem nhận xét từng việc:\n{current_app.config['BASE_URL']}/viec?trang_thai=hoan_thanh")
+    gui_cho_nhan_vien(nv, nd)
+
+
+def bao_tong_ket_lo_cham(tong: dict[str, dict], bo_do: int):
+    """1 tin tổng kết cho nhóm Quản lý sau khi bot chấm xong lô việc tồn."""
+    so_cham = sum(len(x["sao"]) for x in tong.values())
+    can_nguoi = sum(x["can_nguoi"] for x in tong.values())
+    dong = [f"🤖 Bot đã chấm {so_cham} việc tồn" if so_cham else "🤖 Bot chưa chấm được việc tồn nào"]
+    dong += [""] if tong else []
+    for ten, x in tong.items():
+        phan = [f"{len(x['sao'])} việc, TB {sum(x['sao']) / len(x['sao']):.1f}★"] if x["sao"] else []
+        if x["can_nguoi"]:
+            phan.append(f"{x['can_nguoi']} việc cần người chấm")
+        dong.append(f"• {ten}: " + " · ".join(phan))
+    if can_nguoi:
+        dong += ["", f"⚠️ {can_nguoi} việc bot không chấm được (video, tệp, ảnh mờ hoặc không liên quan)."]
+    if bo_do:
+        dong += ["", f"🔴 Dừng giữa chừng vì không gọi được AI, còn {bo_do} việc chưa chấm."]
+    if can_nguoi or bo_do:
+        dong.append(f"👉 {current_app.config['BASE_URL']}/muc/can-duyet?tab=viec")
+    gui_nhom_ql("\n".join(dong))
+
+
 def bao_da_duyet(viec: CongViec, dg: DanhGia):
     sao = "⭐" * (dg.so_sao or 0)
     nhan_sao = MucSao.nhan(dg.so_sao)
