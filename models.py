@@ -623,6 +623,7 @@ class CongViec(db.Model):
 
     han = db.Column(db.DateTime, index=True)
     ngay_bat_dau = db.Column(db.Date)  # không bắt buộc; có set thì việc hiện
+    gio_uoc = db.Column(db.Float)  # AI ước số giờ làm, để so khối lượng giữa mọi người
                                        # trong "Việc hằng ngày" suốt từ ngày
                                        # này tới ngày của han, không chỉ đúng
                                        # ngày han như mặc định
