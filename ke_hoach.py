@@ -4,7 +4,7 @@
    việc định kỳ (VD kho thì có rồi, không hỏi). Họ nhắn lại cho bot hoặc điền
    ở /cong-viec/ke-hoach, cho hôm nay hoặc cả tuần; mỗi dòng thành 1 công việc
    của đúng ngày đó. Đầu tuần thì hỏi luôn cả tuần.
-2. CUỐI NGÀY — mọi tài khoản vai trò Nhân viên có 1 việc "Báo cáo cuối ngày",
+2. CUỐI NGÀY — mọi Nhân viên và Quản lý bộ phận có 1 việc "Báo cáo cuối ngày",
    nộp file Word như bình thường, bot đọc cả chữ lẫn ảnh rồi chấm.
 
 Bật/tắt và đặt giờ ở Thiết lập → AI.
@@ -192,11 +192,11 @@ def dau_tuan_lam_viec(ngay: date) -> bool:
     return all(services.la_ngay_nghi(ngay - timedelta(days=i)) for i in range(1, ngay.weekday() + 1))
 
 
-def _dang_lam_hom_nay(bay_gio: datetime) -> list[NguoiDung]:
-    """Nhân viên đã chấm vào, chưa về và không trong buổi nghỉ phép."""
+def _dang_lam_hom_nay(bay_gio: datetime, vai_tro=(VaiTro.NHAN_VIEN,)) -> list[NguoiDung]:
+    """Người đã chấm vào, chưa về và không trong buổi nghỉ phép."""
     from tu_dong_viec import _dang_nghi_phep
     ds = NguoiDung.query.filter(
-        NguoiDung.dang_hoat_dong.is_(True), NguoiDung.vai_tro == VaiTro.NHAN_VIEN,
+        NguoiDung.dang_hoat_dong.is_(True), NguoiDung.vai_tro.in_(vai_tro),
         NguoiDung.id.in_(db.select(ChamCong.nguoi_dung_id).where(
             ChamCong.ngay == bay_gio.date(), ChamCong.gio_vao.isnot(None), ChamCong.gio_ra.is_(None)))).all()
     return [n for n in ds if not _dang_nghi_phep(n.id, bay_gio)]
@@ -249,8 +249,18 @@ _YEU_CAU_BAO_CAO = (
     "4. Ảnh chụp hoặc link chứng minh cho từng việc.")
 
 
+def _nguoi_giao_bao_cao(nv: NguoiDung) -> NguoiDung | None:
+    """Báo cáo của quản lý thì Ban giám đốc đứng tên, không để quản lý cùng
+    bộ phận chấm lẫn nhau."""
+    if nv.vai_tro == VaiTro.QUAN_LY:
+        sep = NguoiDung.query.filter_by(vai_tro=VaiTro.SEP, dang_hoat_dong=True).order_by(NguoiDung.id).first()
+        if sep:
+            return sep
+    return services.nguoi_giao_mac_dinh(nv)
+
+
 def tao_bao_cao(bay_gio: datetime) -> int:
-    """Tạo việc báo cáo của hôm nay cho nhân viên đang đi làm. Gọi bao nhiêu
+    """Tạo việc báo cáo của hôm nay cho nhân viên, quản lý đang đi làm. Gọi bao nhiêu
     lần cũng chỉ có 1 việc mỗi người mỗi ngày."""
     giao_luc, han = gio_bao_cao()
     if (not bat_bao_cao() or not giao_luc <= bay_gio.time() < han or services.la_ngay_nghi(bay_gio.date())
@@ -262,8 +272,8 @@ def tao_bao_cao(bay_gio: datetime) -> int:
     da_co = {i for (i,) in db.session.query(CongViec.nguoi_nhan_id).filter(
         CongViec.nguon == NguonViec.BAO_CAO, CongViec.han >= dau, CongViec.han < dau + timedelta(days=1))}
     moi = []
-    for nv in _dang_lam_hom_nay(bay_gio):
-        giao = services.nguoi_giao_mac_dinh(nv) if nv.id not in da_co else None
+    for nv in _dang_lam_hom_nay(bay_gio, (VaiTro.NHAN_VIEN, VaiTro.QUAN_LY)):
+        giao = _nguoi_giao_bao_cao(nv) if nv.id not in da_co else None
         if giao:
             # Giao thẳng, không xếp hàng: còn việc dở vẫn phải báo cáo đúng giờ
             v = CongViec(tieu_de=TEN_BAO_CAO, mo_ta=_YEU_CAU_BAO_CAO.format(ngay=bay_gio),

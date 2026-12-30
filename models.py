@@ -459,7 +459,7 @@ class NguoiDung(UserMixin, db.Model):
         if viec.nguoi_giao_id == self.id:
             return True
         if self.vai_tro == VaiTro.QUAN_LY and self.ds_bo_phan_id:
-            return self.cung_bo_phan(viec.nguoi_nhan)
+            return viec.nguoi_nhan_id != self.id and self.cung_bo_phan(viec.nguoi_nhan)
         return False
 
     def trong_pham_vi(self, nd: "NguoiDung | None") -> bool:
