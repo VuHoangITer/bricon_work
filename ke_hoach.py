@@ -533,6 +533,8 @@ def tong_hop_bao_cao(bay_gio: datetime) -> bool:
 
 HUONG_DAN_CHAM_BAO_CAO = (
     "\n\nĐÂY LÀ BÁO CÁO CUỐI NGÀY, thường là file Word có chữ, bảng và ảnh chen giữa. Cách chấm:\n"
+    "- Chính bản báo cáo là bằng chứng của việc này: có báo cáo đọc được thì luôn chấm sao, không dùng bước 1 để trả lại. Việc "
+    "nào trong báo cáo thiếu bằng chứng thì nêu ra.\n"
     "- Ngày ghi TRONG báo cáo phải đúng ngày_bao_cao. Sai ngày thì nói rõ; nếu là báo cáo của ngày khác nộp lại thì 1 sao. "
     "Không xét tên file.\n"
     "- So từng việc giữa mục tiêu và thực tế. Việc không đạt chỉ tiêu, bỏ trống hoặc làm việc khác thay thế thì phải có "
