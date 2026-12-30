@@ -629,6 +629,8 @@ def _trang_thiet_lap(muc: str):
                            nv_theo_bot=nv_theo_bot,
                            ai_tu_cham=services.lay_cai_dat("ai_tu_cham", "1") == "1",
                            giao_tung_viec=services.lay_cai_dat("giao_tung_viec", "1") == "1",
+                           bot_zalo_tra_loi=services.lay_cai_dat("bot_zalo_tra_loi", "1") == "1",
+                           bot_doc_thuc=services.lay_cai_dat("bot_doc_thuc", "1") == "1",
                            model_ai=current_app.config["OPENAI_MODEL"],
                            model_tro_ly=(current_app.config["OPENAI_MODEL_TRO_LY"]
                                          or current_app.config["OPENAI_MODEL"]),
@@ -731,6 +733,8 @@ def luu_bot_cong_viec():
     giao = request.form.get("giao_tung_viec") == "on"
     services.dat_cai_dat("ai_tu_cham", "1" if request.form.get("ai_tu_cham") == "on" else "0")
     services.dat_cai_dat("giao_tung_viec", "1" if giao else "0")
+    for khoa in ("bot_zalo_tra_loi", "bot_doc_thuc"):
+        services.dat_cai_dat(khoa, "1" if request.form.get(khoa) == "on" else "0")
     db.session.commit()
     so = 0 if giao else tu_dong_viec.tha_het_hang_cho()
     flash("Đã lưu cài đặt bot công việc." + (f" {so} việc đang chờ đã được giao hết." if so else ""), "success")
@@ -975,6 +979,44 @@ def info_ai_faq():
 @chi_nap_ai
 def info_ai_quy_trinh():
     return _trang_info_ai("quy_trinh")
+
+
+@bp.route("/info-ai/muc/bo-nho", methods=["GET", "POST"])
+@chi_nap_ai
+def info_ai_bo_nho():
+    """Điều bot học được: trả lời câu bot chưa biết, duyệt đề xuất của nhân
+    viên, sửa/xoá điều đang dùng."""
+    from models import GhiNhoAI
+    if request.method == "POST":
+        viec, noi_dung = request.form.get("viec"), (request.form.get("noi_dung") or "").strip()[:1000]
+        g = None
+        if request.form.get("id"):
+            g = db.session.get(GhiNhoAI, request.form.get("id", type=int) or 0) or abort(404)
+        if viec == "xoa" and g:
+            db.session.delete(g)
+            flash("Đã xoá khỏi bộ nhớ của bot.", "success")
+        elif viec == "luu" and noi_dung:
+            if not g:
+                g = GhiNhoAI(nguoi_tao_id=current_user.id)
+                db.session.add(g)
+            if g.loai == "cau_hoi":  # trả lời câu bot chưa biết -> thành kiến thức
+                noi_dung = f"Hỏi: {g.noi_dung} Đáp: {noi_dung}"
+                g.loai = "kien_thuc"
+            elif request.form.get("loai") in ("kien_thuc", "cach_cham"):
+                g.loai = request.form["loai"]
+            g.noi_dung, g.chi_quan_ly = noi_dung, request.form.get("chi_quan_ly") == "on"
+            g.trang_thai = GhiNhoAI.DANG_DUNG
+            flash("Bot đã nhớ.", "success")
+        else:
+            flash("Nhập nội dung cần nhớ.", "error")
+        db.session.commit()
+        return redirect(url_for("admin.info_ai_bo_nho"))
+    ds = GhiNhoAI.query.order_by(GhiNhoAI.id.desc()).all()
+    return render_template(
+        "admin_bo_nho.html",
+        cau_hoi=[g for g in ds if g.loai == "cau_hoi"],
+        cho_duyet=[g for g in ds if g.loai != "cau_hoi" and g.trang_thai == GhiNhoAI.CHO_DUYET],
+        dang_dung=[g for g in ds if g.loai != "cau_hoi" and g.trang_thai == GhiNhoAI.DANG_DUNG], LOAI=GhiNhoAI.LOAI)
 
 
 @bp.route("/info-ai/quy-trinh", methods=["POST"])

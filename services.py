@@ -1882,12 +1882,22 @@ def bao_bot_cham(viec: CongViec, dg: DanhGia):
 
 def bao_bot_cham_lo(nv: NguoiDung, ds: list[DanhGia]):
     """1 tin gộp cho nhân viên khi bot chấm nhiều việc tồn cùng lúc."""
-    tb = sum(d.so_sao for d in ds) / len(ds)
-    nd = (f"🤖 Bot đã chấm {len(ds)} công việc của bạn (TB {tb:.1f}★)\n\n"
-          + "\n".join(f"• {d.so_sao}★ [{d.cong_viec.ma}] {d.cong_viec.tieu_de}" for d in ds[:15])
-          + (f"\n… và {len(ds) - 15} việc khác" if len(ds) > 15 else "")
-          + f"\n\nXem nhận xét từng việc:\n{current_app.config['BASE_URL']}/viec?trang_thai=hoan_thanh")
-    gui_cho_nhan_vien(nv, nd)
+    lam_lai = [d for d in ds if d.ket_qua == "lam_lai"]
+    ds = [d for d in ds if d.ket_qua != "lam_lai"]
+    base = current_app.config["BASE_URL"]
+    if ds:
+        tb = sum(d.so_sao for d in ds) / len(ds)
+        gui_cho_nhan_vien(
+            nv, f"🤖 Bot đã chấm {len(ds)} công việc của bạn (TB {tb:.1f}★)\n\n"
+            + "\n".join(f"• {d.so_sao}★ [{d.cong_viec.ma}] {d.cong_viec.tieu_de}" for d in ds[:15])
+            + (f"\n… và {len(ds) - 15} việc khác" if len(ds) > 15 else "")
+            + f"\n\nXem nhận xét từng việc:\n{base}/viec?trang_thai=hoan_thanh")
+    if lam_lai:
+        gui_cho_nhan_vien(
+            nv, f"🔁 {len(lam_lai)} việc cần nộp lại\n\n"
+            + "\n".join(f"• [{d.cong_viec.ma}] {d.cong_viec.tieu_de}: {(d.ghi_chu or '')[:120]}" for d in lam_lai[:10])
+            + (f"\n… và {len(lam_lai) - 10} việc khác" if len(lam_lai) > 10 else "")
+            + f"\n\nNộp lại trước {het_ngay_lam_viec_ke_tiep(gio_vn_hien_tai()):%H:%M %d/%m}:\n{base}/viec?trang_thai=dang_mo")
 
 
 def bao_tong_ket_lo_cham(tong: dict[str, dict], bo_do: int):
@@ -1898,11 +1908,13 @@ def bao_tong_ket_lo_cham(tong: dict[str, dict], bo_do: int):
     dong += [""] if tong else []
     for ten, x in tong.items():
         phan = [f"{len(x['sao'])} việc, TB {sum(x['sao']) / len(x['sao']):.1f}★"] if x["sao"] else []
+        if x.get("lam_lai"):
+            phan.append(f"{x['lam_lai']} việc phải nộp lại")
         if x["can_nguoi"]:
             phan.append(f"{x['can_nguoi']} việc cần người chấm")
         dong.append(f"• {ten}: " + " · ".join(phan))
     if can_nguoi:
-        dong += ["", f"⚠️ {can_nguoi} việc bot không chấm được (video, tệp, ảnh mờ hoặc không liên quan)."]
+        dong += ["", f"⚠️ {can_nguoi} việc bot không chấm được, cần người xem."]
     if bo_do:
         dong += ["", f"🔴 Dừng giữa chừng vì không gọi được AI, còn {bo_do} việc chưa chấm."]
     if can_nguoi or bo_do:
@@ -1947,12 +1959,14 @@ def bao_danh_gia_lai(viec: CongViec, nguoi_sua: NguoiDung, sao_cu: int | None,
 
 
 def bao_lam_lai(viec: CongViec, dg: DanhGia):
+    han = _han_hieu_luc(viec) if dg.boi_ai else None
     nd = (
         f"🔁 Công việc chưa đạt, cần làm lại\n\n"
         f"[{viec.ma}] {viec.tieu_de}\n"
-        f"Người duyệt: {dg.nguoi_danh_gia.ho_ten}\n"
-        f"Lý do: {dg.ghi_chu}\n\n"
-        f"Làm lại rồi gửi đối chứng tại đây:\n{viec.link}"
+        f"Người duyệt: {dg.ten_nguoi_cham}\n"
+        f"Lý do: {dg.ghi_chu}\n"
+        + (f"Nộp lại trước: {han:%H:%M %d/%m}\n" if han else "") +
+        f"\nLàm lại rồi gửi đối chứng tại đây:\n{viec.link}"
     )
     gui_cho_nhan_vien(viec.nguoi_nhan, nd, viec)
 
@@ -2170,6 +2184,17 @@ NHAN_SAO = {
 GIA_HAN_LAM_LAI = timedelta(hours=3)  # cộng thêm kể từ lúc sếp bấm "Yêu cầu làm lại"
 
 
+def het_ngay_lam_viec_ke_tiep(tu: datetime) -> datetime:
+    """Giờ tan làm của ngày làm việc đầu tiên sau ngày `tu`."""
+    ngay = tu.date() + timedelta(days=1)
+    for _ in range(30):
+        if not la_ngay_nghi(ngay):
+            break
+        ngay += timedelta(days=1)
+    h, m = current_app.config["GIO_RA"]
+    return datetime.combine(ngay, datetime.min.time()).replace(hour=h, minute=m)
+
+
 def _han_hieu_luc(v: CongViec) -> datetime | None:
     """Hạn dùng để xét quá hạn khi tính KPI.
 
@@ -2178,12 +2203,17 @@ def _han_hieu_luc(v: CongViec) -> datetime | None:
     thêm GIA_HAN_LAM_LAI kể từ đúng lúc sếp bấm "Yêu cầu làm lại" — nếu vẫn
     tính theo hạn cũ thì coi như họ không còn chút thời gian nào để sửa lại.
     Nhiều lần làm lại liên tiếp thì cộng dồn theo từng lần.
+
+    Bot trả lại (ảnh mờ, tệp hỏng): được tới hết ngày làm việc kế tiếp, vì
+    bot chấm cả buổi tối — cộng 3 tiếng thì nhân viên chưa kịp thấy tin.
     """
     if not v.han:
         return None
     han = v.han
     for dg in v.danh_gia:
-        if dg.ket_qua == "lam_lai" and dg.tao_luc > han:
+        if dg.ket_qua == "lam_lai" and dg.boi_ai:
+            han = max(han, het_ngay_lam_viec_ke_tiep(dg.tao_luc))
+        elif dg.ket_qua == "lam_lai" and dg.tao_luc > han:
             han = dg.tao_luc + GIA_HAN_LAM_LAI
     return han
 

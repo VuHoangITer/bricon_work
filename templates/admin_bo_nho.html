@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Bộ nhớ của bot · Trợ lý AI{% endblock %}
+{% macro o_quan_ly(g=None, macdinh=False) %}
+<label style="display:flex;gap:8px;align-items:center;font-size:.84rem;margin:0 0 10px">
+  <input type="checkbox" name="chi_quan_ly" {{ 'checked' if (g.chi_quan_ly if g else macdinh) }}> Chỉ quản lý được biết</label>
+{% endmacro %}
+{% macro chon_loai(g=None) %}
+<select name="loai" aria-label="Loại">
+  {% for ma in ('kien_thuc', 'cach_cham') %}<option value="{{ ma }}" {{ 'selected' if g and g.loai == ma }}>{{ LOAI[ma] }}</option>{% endfor %}
+</select>
+{% endmacro %}
+{% macro mot_muc(g, nhan_luu) %}
+<form class="nho-muc" method="post">
+  <input type="hidden" name="id" value="{{ g.id }}">
+  <div class="o-nhap"><textarea name="noi_dung" rows="2" maxlength="1000" required aria-label="Nội dung">{{ g.noi_dung }}</textarea></div>
+  {{ o_quan_ly(g) }}
+  <div class="nho-nut">{{ chon_loai(g) }}
+    <button class="nut nut--nho" name="viec" value="luu">{{ nhan_luu }}</button>
+    <button class="nut nut--phu nut--nho" name="viec" value="xoa" formnovalidate onclick="return confirm('Xoá điều này khỏi bộ nhớ của bot?')">Xoá</button>
+    <small>{{ g.nguoi_tao.ho_ten if g.nguoi_tao else 'Không rõ' }} · {{ g.tao_luc.strftime('%d/%m/%Y') }}</small></div>
+</form>
+{% endmacro %}
+{% block content %}
+<style>
+  .nho-muc { border-top:1px solid var(--vien); padding-top:14px; margin-top:14px; }
+  .nho-muc:first-of-type { border-top:0; padding-top:0; margin-top:0; }
+  .nho-muc .o-nhap { margin-bottom:8px; }
+  .nho-nut { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .nho-nut select { width:auto; }
+  .nho-nut small { color:var(--muc-mo); }
+  .the h3 { margin:0 0 12px; }
+</style>
+<div class="page-head"><div class="page-head-copy">
+  <h1>Trợ lý AI</h1>
+  <p>Những điều bot học được khi trò chuyện. Ban giám đốc dạy bot qua Zalo thì vào thẳng "Đang dùng"; người khác dạy thì chờ duyệt.</p>
+</div></div>
+{% include "_tab_quan_tri.html" %}
+
+{% if cau_hoi %}
+<div class="the">
+  <h3>Bot chưa biết trả lời <span class="dem">{{ cau_hoi|length }}</span></h3>
+  {% for g in cau_hoi %}
+  <form class="nho-muc" method="post">
+    <input type="hidden" name="id" value="{{ g.id }}">
+    <div class="o-nhap"><label>{{ g.noi_dung }}</label>
+      <textarea name="noi_dung" rows="2" maxlength="1000" required placeholder="Nhập câu trả lời để bot nhớ"></textarea></div>
+    {{ o_quan_ly() }}
+    <div class="nho-nut">
+      <button class="nut nut--nho" name="viec" value="luu">Dạy bot</button>
+      <button class="nut nut--phu nut--nho" name="viec" value="xoa" formnovalidate>Bỏ qua</button>
+      <small>{{ g.nguoi_tao.ho_ten if g.nguoi_tao else 'Không rõ' }} hỏi · {{ g.tao_luc.strftime('%d/%m/%Y') }}</small></div>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if cho_duyet %}
+<div class="the">
+  <h3>Chờ duyệt <span class="dem">{{ cho_duyet|length }}</span></h3>
+  {% for g in cho_duyet %}{{ mot_muc(g, 'Duyệt') }}{% endfor %}
+</div>
+{% endif %}
+
+<div class="the">
+  <h3>Dạy bot điều mới</h3>
+  <form method="post">
+    <div class="o-nhap"><textarea name="noi_dung" rows="3" maxlength="1000" required aria-label="Nội dung"
+      placeholder="VD: Đơn giao tỉnh phải chụp ảnh cả 4 mặt kiện hàng trước khi giao cho nhà xe."></textarea></div>
+    {{ o_quan_ly() }}
+    <div class="nho-nut">{{ chon_loai() }}<button class="nut nut--nho" name="viec" value="luu">Lưu</button></div>
+  </form>
+</div>
+
+<div class="the">
+  <h3>Đang dùng <span class="dem">{{ dang_dung|length }}</span></h3>
+  {% for g in dang_dung %}{{ mot_muc(g, 'Lưu') }}{% else %}
+  <p class="goi-y" style="margin:0">Chưa có gì. Dạy ở ô trên, hoặc nhắn bot trên Zalo: "nhớ giúp là…".</p>{% endfor %}
+</div>
+{% endblock %}

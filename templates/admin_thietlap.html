@@ -176,10 +176,16 @@
   <form method="post" action="{{ url_for('admin.luu_bot_cong_viec') }}">
     <label class="bot-tuy-chon"><input type="checkbox" name="ai_tu_cham" {{ 'checked' if ai_tu_cham }}>
       <span><b>Tự chấm sao và nhận xét</b>
-      <small>Nhân viên nộp xong, bot xem ảnh và ghi chú rồi chấm 1–5 sao, báo cho nhân viên và nhóm Quản lý. Video, ghi âm, tệp thì vẫn chuyển cho người chấm.</small></span></label>
+      <small>Nhân viên nộp xong, bot xem ảnh, video, ghi âm, tệp và ghi chú rồi chấm 1–5 sao, báo cho nhân viên và nhóm Quản lý. Ảnh mờ hoặc tệp không mở được thì yêu cầu nộp lại.</small></span></label>
     <label class="bot-tuy-chon"><input type="checkbox" name="giao_tung_viec" {{ 'checked' if giao_tung_viec }}>
       <span><b>Giao từng việc một</b>
       <small>Nộp xong việc này mới giao việc tiếp theo. Việc Cần gấp giao ngay; việc còn 60 phút tới hạn cũng giao luôn. Tắt đi thì mọi việc đang chờ được giao hết.</small></span></label>
+    <label class="bot-tuy-chon"><input type="checkbox" name="bot_zalo_tra_loi" {{ 'checked' if bot_zalo_tra_loi }}>
+      <span><b>Trả lời tin nhắn Zalo</b>
+      <small>Tag bot trong nhóm hoặc nhắn riêng, bot trả lời theo dữ liệu hệ thống và quyền của người hỏi. Bot phải được bấm Đặt webhook ở mục Bot Zalo.</small></span></label>
+    <label class="bot-tuy-chon"><input type="checkbox" name="bot_doc_thuc" {{ 'checked' if bot_doc_thuc }}>
+      <span><b>Chủ động hỏi tiến độ, nhắc việc</b>
+      <small>Ngày làm việc, 9:30–11:15 và 14:00–16:15, mỗi người tối đa 1 lần mỗi buổi. Chỉ hỏi người đã chấm công vào và còn việc tới hạn, chưa mở xem hoặc phải làm lại. Nhóm Quản lý được nhắc những thứ chờ duyệt quá 4 tiếng.</small></span></label>
     <button class="nut" type="submit">Lưu</button>
   </form>
   <div class="goi-y" style="margin-top:10px">Model đang dùng: <b>{{ model_ai }}</b>{% if model_tro_ly != model_ai %} · Trợ lý AI: <b>{{ model_tro_ly }}</b>{% endif %}</div>

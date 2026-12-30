@@ -1,0 +1,387 @@
+"""Bot trò chuyện qua Zalo: nhận tin từ webhook, hiểu ai đang nhắn, trả lời
+bằng dữ liệu hệ thống, và chủ động hỏi thăm/đốc thúc trong giờ làm.
+
+AI NHẮN? Zalo chỉ cho biết mã người gửi. Mỗi người liên kết 1 lần bằng mã lấy
+ở Hồ sơ của tôi. Chưa liên kết mà nhắn trong nhóm riêng của đúng 1 nhân viên
+thì trả lời như nhân viên đó (nhóm này vốn đã nhận tin riêng của họ).
+
+AI ĐỌC ĐƯỢC? Trong nhóm nhân viên, bot chỉ nói chuyện của nhân viên đó, kể cả
+khi người hỏi là sếp. Chuyện cả công ty chỉ nói ở nhóm Quản lý hoặc chat riêng.
+"""
+import os
+import re
+import secrets
+import tempfile
+from datetime import datetime, time as gio, timedelta
+from urllib.parse import unquote, urlparse
+
+import requests
+from flask import current_app
+from sqlalchemy.exc import IntegrityError
+
+import services
+from cong_cu_tro_ly import PhamViZalo
+from extensions import db
+from models import (AnhGoiHang, BuoiNghi, ChamCong, CongViec, DeXuat, DeXuatNhanViec, DonTu, GhiNhoAI, LienKetZalo,
+                    NguoiDung, TinNhanZalo, TrangThai, TrangThaiDeXuat, TrangThaiDeXuatNhan, TrangThaiDonTu, VaiTro,
+                    gio_vn_hien_tai)
+
+_DAI_TOI_DA = 1900          # Zalo cho 2000 ký tự/tin
+_PHUT_MA_LIEN_KET = 15
+_GIO_NHO_HOI_THOAI = 12
+
+
+def bat_tra_loi() -> bool:
+    return services.lay_cai_dat("bot_zalo_tra_loi", "1") == "1" and bool(services.lay_cai_dat("openai_api_key"))
+
+
+def bat_doc_thuc() -> bool:
+    return services.lay_cai_dat("bot_doc_thuc", "1") == "1"
+
+
+# ------------------------------------------------------------ liên kết
+def tao_ma_lien_ket(nd: NguoiDung) -> str:
+    nd.ma_lien_ket_zalo = f"{secrets.randbelow(10 ** 8):08d}"
+    nd.ma_lien_ket_han = gio_vn_hien_tai() + timedelta(minutes=_PHUT_MA_LIEN_KET)
+    db.session.commit()
+    return nd.ma_lien_ket_zalo
+
+
+def _lien_ket(zalo_user_id: str, ma: str) -> str:
+    nd = NguoiDung.query.filter(NguoiDung.ma_lien_ket_zalo == ma, NguoiDung.dang_hoat_dong.is_(True),
+                                NguoiDung.ma_lien_ket_han > gio_vn_hien_tai()).first()
+    if not nd:
+        return "Mã không đúng hoặc đã hết hạn. Bạn vào Hồ sơ của tôi lấy mã mới nhé."
+    LienKetZalo.query.filter_by(zalo_user_id=zalo_user_id).delete()
+    db.session.add(LienKetZalo(zalo_user_id=zalo_user_id, nguoi_dung_id=nd.id))
+    nd.ma_lien_ket_zalo = nd.ma_lien_ket_han = None
+    db.session.commit()
+    return f"✅ Đã liên kết Zalo này với {nd.ho_ten}. Giờ bạn cứ nhắn hỏi mình bất cứ lúc nào."
+
+
+def _nguoi_gui(zalo_user_id: str | None) -> NguoiDung | None:
+    lk = LienKetZalo.query.filter_by(zalo_user_id=str(zalo_user_id)).first() if zalo_user_id else None
+    return lk.nguoi_dung if lk and lk.nguoi_dung.dang_hoat_dong else None
+
+
+def _loi_moi_lien_ket() -> str:
+    return ("Mình chưa biết bạn là ai nên chưa trả lời được. Bạn liên kết 1 lần giúp mình:\n"
+            f"1. Mở {current_app.config['BASE_URL']}/ho-so-cua-toi, bấm Lấy mã liên kết Zalo\n"
+            "2. Nhắn lại vào đây: liên kết + mã (trong nhóm thì nhớ tag mình)")
+
+
+def xac_dinh_pham_vi(chat_id: str, la_rieng: bool, nguoi: NguoiDung | None) -> PhamViZalo | None:
+    """Trả lời với quyền của ai. None = chưa đủ căn cứ, phải liên kết trước."""
+    if la_rieng:
+        if not nguoi:  # quản trị khai chat riêng này là kênh nhận tin của đúng 1 người
+            chu = services.nguoi_cung_nhom(chat_id)
+            nguoi = chu[0] if len(chu) == 1 else None
+        return PhamViZalo(nguoi, False, False, nguoi) if nguoi else None
+    if chat_id == current_app.config["ZALO_GROUP_QL"]:
+        # Nhóm Quản lý có cả quản lý bộ phận, nhưng nhóm này vốn đã nhận báo
+        # cáo toàn công ty nên trả lời theo đúng quyền của người hỏi.
+        return PhamViZalo(nguoi, False, True, nguoi) if nguoi else None
+    trong_nhom = services.nguoi_cung_nhom(chat_id)
+    if nguoi and any(n.id == nguoi.id for n in trong_nhom):
+        # Quản lý hỏi trong nhóm chỉ của mình thì được xem cả bộ phận; nhóm
+        # chung với người khác thì chỉ chuyện của chính họ.
+        return PhamViZalo(nguoi, len(trong_nhom) > 1 or nguoi.la_admin_sep, True, nguoi)
+    if len(trong_nhom) == 1:
+        return PhamViZalo(trong_nhom[0], True, True, nguoi)
+    return PhamViZalo(nguoi, True, True, nguoi) if nguoi else None
+
+
+# ------------------------------------------------------------ nhận và trả lời
+def nhan_tin(bot, du_lieu: dict) -> bool:
+    """Webhook gọi vào. True = bot AI đã nhận xử lý (chạy nền); False = để
+    bộ lệnh cũ (services.xu_ly_webhook_zalo) xử lý."""
+    from tu_dong_viec import _chay_nen
+    tin = du_lieu.get("message") or {}
+    chat, tu = tin.get("chat") or {}, tin.get("from") or {}
+    chat_id, van_ban = str(chat.get("id") or ""), (tin.get("text") or "").strip()
+    if not chat_id or tu.get("is_bot"):
+        return True
+    if van_ban.lower().startswith("/id"):
+        return False
+    la_rieng = (chat.get("chat_type") or "").upper() == "PRIVATE"
+    if not la_rieng and "@" not in van_ban and not (bot.ten and bot.ten.lower() in van_ban.lower()):
+        return True
+
+    from dich_vu_ai import _chuan_hoa_khong_dau
+    khop = re.search(r"lien ket\D{0,10}(\d{8})\b", _chuan_hoa_khong_dau(van_ban))
+    if khop and tu.get("id"):
+        services.gui_zalo(chat_id, _lien_ket(str(tu["id"]), khop[1]), token_ghi_de=bot.token)
+        db.session.commit()
+        return True
+
+    am = tin.get("voice_url") if la_rieng else None
+    if not bat_tra_loi():
+        return False
+    if not van_ban and not am:
+        if la_rieng and tin.get("message_type") != "CHAT_STICKER":
+            services.gui_zalo(chat_id, "Mình mới đọc được tin chữ và tin thoại. Nộp ảnh hay tệp cho công việc thì "
+                              f"bạn vào đây nhé:\n{current_app.config['BASE_URL']}/viec", token_ghi_de=bot.token)
+        return True
+
+    # Zalo có thể gửi lại cùng 1 tin -> message_id là duy nhất, trùng thì thôi
+    nguoi = _nguoi_gui(tu.get("id"))
+    dong = TinNhanZalo(chat_id=chat_id, message_id=str(tin["message_id"])[:120] if tin.get("message_id") else None,
+                       nguoi_dung_id=nguoi.id if nguoi else None, noi_dung=van_ban[:2000] or "(tin thoại)")
+    db.session.add(dong)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return True
+    _chay_nen(tra_loi, bot.token, dong.id, la_rieng, am)
+    return True
+
+
+def _nghe_tin_thoai(url: str) -> str:
+    import doc_tep
+    if urlparse(url).scheme != "https":
+        return ""
+    with tempfile.TemporaryDirectory() as thu_muc:
+        tep = os.path.join(thu_muc, "thoai.bin")
+        with requests.get(url, timeout=20, stream=True, allow_redirects=False) as r, open(tep, "wb") as f:
+            if r.status_code != 200:
+                return ""
+            co = 0
+            for khuc in r.iter_content(65536):
+                co += len(khuc)
+                if co > 20 * 1024 * 1024:
+                    return ""
+                f.write(khuc)
+        try:
+            return doc_tep.chep_loi_tep(tep)
+        except Exception as e:  # noqa: BLE001
+            current_app.logger.warning("Không nghe được tin thoại Zalo: %s", e)
+            return ""
+
+
+def _lich_su(chat_id: str, truoc_id: int) -> list[dict]:
+    moc = gio_vn_hien_tai() - timedelta(hours=_GIO_NHO_HOI_THOAI)
+    ds = (TinNhanZalo.query.filter(TinNhanZalo.chat_id == chat_id, TinNhanZalo.id < truoc_id, TinNhanZalo.tao_luc > moc)
+          .order_by(TinNhanZalo.id.desc()).limit(8).all())
+    return [{"vai_tro": "assistant" if t.tu_bot else "user", "noi_dung": t.noi_dung} for t in reversed(ds)]
+
+
+def _chia_tin(van_ban: str) -> list[str]:
+    khuc = []
+    while len(van_ban) > _DAI_TOI_DA and len(khuc) < 3:
+        cat = van_ban.rfind("\n", 800, _DAI_TOI_DA)
+        cat = cat if cat > 0 else _DAI_TOI_DA
+        khuc.append(van_ban[:cat].rstrip())
+        van_ban = van_ban[cat:].lstrip()
+    return khuc + [van_ban[:_DAI_TOI_DA]]
+
+
+def _gui(chat_id: str, van_ban: str, token: str | None = None, nguoi_dung=None):
+    """Gửi và lưu vào hội thoại, để lượt sau bot nhớ mình đã nói gì."""
+    ok = False
+    for khuc in _chia_tin(van_ban):
+        ok = services.gui_zalo(chat_id, khuc, nguoi_dung=nguoi_dung, token_ghi_de=token) or ok
+    db.session.add(TinNhanZalo(chat_id=chat_id, tu_bot=True, noi_dung=van_ban[:4000],
+                               nguoi_dung_id=nguoi_dung.id if nguoi_dung else None))
+    db.session.commit()
+    return ok
+
+
+def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None):
+    import dich_vu_ai
+    dong = db.session.get(TinNhanZalo, tin_id)
+    chat_id, base = dong.chat_id, current_app.config["BASE_URL"]
+    if am:
+        dong.noi_dung = _nghe_tin_thoai(am)[:2000]
+        if not dong.noi_dung:
+            dong.noi_dung = "(tin thoại nghe không rõ)"
+            return _gui(chat_id, "Mình nghe chưa rõ, bạn nói lại hoặc nhắn chữ giúp mình nhé.", token)
+        db.session.commit()
+    nguoi = dong.nguoi_dung
+    nd = xac_dinh_pham_vi(chat_id, la_rieng, nguoi)
+    if not nd:
+        return _gui(chat_id, _loi_moi_lien_ket(), token)
+    con, het = dich_vu_ai.con_gioi_han_tro_ly(nguoi or nd)
+    if not con:
+        return _gui(chat_id, het, token)
+
+    nguoi = nguoi or nd.nguoi_that
+    if nguoi:
+        ai = f"Người nhắn: {nguoi.ho_ten} ({nguoi.ten_vai_tro})."
+        if nguoi.id != nd.id:
+            ai += (f" Đang ở nhóm Zalo của nhân viên {nd.ho_ten}: dữ liệu bên dưới là của {nd.ho_ten}, chỉ nói "
+                   "chuyện của nhân viên này. Hỏi về người khác hay cả công ty thì mời họ nhắn riêng hoặc hỏi ở "
+                   "nhóm Quản lý.")
+        elif nd.vai_tro != nguoi.vai_tro:
+            ai += (" Nhóm này có người khác cùng đọc nên chỉ có dữ liệu cá nhân của họ. Hỏi về người khác thì mời "
+                   "họ nhắn riêng hoặc hỏi ở nhóm Quản lý.")
+    else:
+        ai = f"Tin từ nhóm Zalo của nhân viên {nd.ho_ten}, coi như {nd.ho_ten} đang nhắn."
+    try:
+        requests.post(f"{current_app.config['ZALO_API_BASE']}{token}/sendChatAction",
+                      json={"chat_id": chat_id, "action": "typing"}, timeout=3)
+    except Exception:  # noqa: BLE001 — chỉ là hiệu ứng "đang gõ"
+        pass
+    with current_app.test_request_context(base_url=base):
+        kq, loi = dich_vu_ai.tro_ly_tra_loi(nd, dong.noi_dung, _lich_su(chat_id, tin_id), them=_CACH_NOI_ZALO + ai)
+    db.session.commit()
+    if loi:
+        current_app.logger.warning("Bot Zalo trả lời lỗi: %s", loi)
+        return _gui(chat_id, "Mình đang bị nghẽn, bạn nhắn lại sau ít phút nhé.", token)
+    van_ban = re.sub(r"\*\*|__|`", "", kq["tra_loi"]).strip()
+    if kq.get("duong_dan") and str(kq["duong_dan"]).startswith("/"):
+        van_ban += f"\n\n👉 {base}{kq['duong_dan']}"
+    anh, tep = [], []
+    for url in kq.get("media") or []:
+        dd = unquote(url.split("?")[0]).removeprefix("/media/")
+        (anh if AnhGoiHang.query.filter_by(duong_dan=dd).first() else tep).append(dd if dd else url)
+    if tep:
+        van_ban += "\n\nXem kèm (đăng nhập web):\n" + "\n".join(f"{base}/media/{t}" for t in tep[:4])
+    _gui(chat_id, van_ban, token)
+    for dd in anh[:3]:
+        services.gui_zalo_anh(chat_id, services.link_anh_zalo(dd), token_ghi_de=token)
+    db.session.commit()
+
+
+_CACH_NOI_ZALO = (
+    "BẠN ĐANG TRẢ LỜI QUA TIN NHẮN ZALO. Nhắn như một đồng nghiệp: ngắn, đi thẳng vào ý, chữ thường, không dùng "
+    "ký hiệu định dạng như ** hay #. Tin có thể bắt đầu bằng @tên bot, bỏ qua phần đó. Đọc các tin trước để hiểu "
+    "câu nói trống không. Khi nhân viên báo tiến độ thì ghi nhận, hỏi 1 câu cụ thể nếu cần, và nhắc nộp đối chứng "
+    "trên web khi xong; chưa nộp thì việc chưa được tính là xong. Khi họ kêu vướng thì hỏi rõ vướng gì rồi đề nghị "
+    "chuyển lời cho sếp. Không tự nhận là đã làm thao tác mà bạn không có công cụ để làm.\n")
+
+
+# ------------------------------------------------------------ chủ động hỏi thăm
+_KHUNG_HOI = ((gio(9, 30), gio(11, 15)), (gio(14, 0), gio(16, 15)))
+_IM_LANG = timedelta(minutes=45)
+_MOI_LUOT = 5   # mỗi lần chạy hỏi tối đa chừng này người, phần còn lại lượt sau
+
+
+def _khung_hien_tai(bay_gio: datetime) -> datetime | None:
+    """Giờ bắt đầu của khung đang chạy; None = không phải lúc để hỏi."""
+    if not bat_doc_thuc() or services.la_ngay_nghi(bay_gio.date()):
+        return None
+    for i, (tu, den) in enumerate(_KHUNG_HOI):
+        if tu <= bay_gio.time() < den:
+            buoi = BuoiNghi.CHIEU if i else BuoiNghi.SANG
+            return None if services.cong_ty_nghi_buoi(bay_gio.date(), buoi) else datetime.combine(bay_gio.date(), tu)
+    return None
+
+
+def _viec_can_hoi(nv: NguoiDung, bay_gio: datetime) -> list[CongViec]:
+    cuoi_ngay = datetime.combine(bay_gio.date(), gio(23, 59))
+    kq = []
+    for v in (CongViec.query.filter(CongViec.nguoi_nhan_id == nv.id, CongViec.trang_thai.in_(TrangThai.CHUA_XONG))
+              .order_by(CongViec.han.asc().nullslast()).limit(20)):
+        giao = max(x for x in (v.giao_luc, v.tao_luc) if x) if (v.giao_luc or v.tao_luc) else None
+        if giao and bay_gio - giao < timedelta(hours=1):
+            continue  # vừa giao, để họ làm đã
+        if v.han and timedelta(0) <= v.han - bay_gio < timedelta(minutes=35):
+            continue  # sắp có tin "sắp tới hạn" riêng
+        if v.trang_thai == TrangThai.LAM_LAI or (v.han and v.han <= cuoi_ngay) or not v.mo_lan_dau_luc:
+            kq.append(v)
+    return kq[:3]
+
+
+def _cau_hoi_tham(nv: NguoiDung, viec: list[CongViec], bay_gio: datetime) -> str:
+    """AI viết 1–2 câu mở đầu; tên việc, hạn và link do code ghép để không sai."""
+    from dich_vu_ai import _goi_chatgpt_tin_nhan
+    mac_dinh = ("Việc này tới đâu rồi bạn? Có vướng gì thì nhắn mình." if len(viec) == 1
+                else "Mấy việc này tới đâu rồi bạn? Có vướng gì thì nhắn mình.")
+    if not bat_tra_loi():
+        return mac_dinh
+    tt = [{"viec": v.tieu_de[:100], "han": f"{v.han:%H:%M %d/%m}" if v.han else None, "trang_thai": v.ten_trang_thai,
+           "da_mo_xem": bool(v.mo_lan_dau_luc)} for v in viec]
+    truoc = [t.noi_dung[:200] for t in TinNhanZalo.query.filter_by(chat_id=nv.zalo_group_id)
+             .order_by(TinNhanZalo.id.desc()).limit(4)]
+    db.session.commit()
+    chu, loi, _ = _goi_chatgpt_tin_nhan([
+        {"role": "system", "content": "Bạn là trợ lý công việc, nhắn Zalo hỏi thăm tiến độ một nhân viên. Viết đúng "
+         "1–2 câu tiếng Việt, xưng mình gọi bạn, thân thiện mà rõ ràng, có một câu hỏi cụ thể về việc để họ trả lời "
+         "được ngay. Không liệt kê lại tên việc hay hạn (đã có danh sách bên dưới), không hứa hẹn, không doạ phạt, "
+         "không lặp lại câu đã nhắn trước. Chỉ trả về câu nhắn."},
+        {"role": "user", "content": f"Bây giờ {bay_gio:%H:%M}. Việc: {tt}. Tin gần đây trong nhóm: {truoc}"}])
+    return chu.strip('"\n ') if chu and not loi and len(chu) < 400 else mac_dinh
+
+
+def _hoi_nhan_vien(bay_gio: datetime, dau_khung: datetime):
+    ung_vien = NguoiDung.query.filter(
+        NguoiDung.dang_hoat_dong.is_(True), NguoiDung.vai_tro.notin_((VaiTro.ADMIN, VaiTro.SEP)),
+        NguoiDung.zalo_group_id.isnot(None), NguoiDung.zalo_group_id != "",
+        db.or_(NguoiDung.bot_hoi_luc.is_(None), NguoiDung.bot_hoi_luc < dau_khung),
+        NguoiDung.id.in_(db.select(ChamCong.nguoi_dung_id).where(  # chỉ hỏi người đang ở chỗ làm
+            ChamCong.ngay == bay_gio.date(), ChamCong.gio_vao.isnot(None), ChamCong.gio_ra.is_(None)))).all()
+    da_hoi = 0
+    for nv in ung_vien:
+        if da_hoi >= _MOI_LUOT:
+            break
+        gan_day = bay_gio - _IM_LANG
+        if (TinNhanZalo.query.filter(TinNhanZalo.chat_id == nv.zalo_group_id, TinNhanZalo.tao_luc > gan_day).first()
+                or CongViec.query.filter(CongViec.nguoi_nhan_id == nv.id, CongViec.gui_doi_chung_luc > gan_day).first()):
+            continue
+        viec = _viec_can_hoi(nv, bay_gio)
+        if not viec:
+            continue
+        # Giữ lượt trước khi gửi: cron và web có thể chạy cùng lúc
+        giu = NguoiDung.query.filter(NguoiDung.id == nv.id, db.or_(
+            NguoiDung.bot_hoi_luc.is_(None), NguoiDung.bot_hoi_luc < dau_khung)).update(
+            {"bot_hoi_luc": bay_gio}, synchronize_session=False)
+        db.session.commit()
+        if not giu:
+            continue
+        da_hoi += 1
+        mo_dau = _cau_hoi_tham(nv, viec, bay_gio)
+        ds = "\n".join(f"• [{v.ma}] {v.tieu_de}" + (f" (hạn {v.han:%H:%M %d/%m})" if v.han else "") for v in viec)
+        noi_dung = services._ghi_ten_neu_chung_nhom(nv, f"👋 {mo_dau}\n\n{ds}\n\nXong thì nộp ở đây:\n{viec[0].link}")
+        _gui(nv.zalo_group_id, noi_dung, nguoi_dung=nv)
+
+
+def viec_cho_sep(bay_gio: datetime) -> list[tuple[int, str, str]]:
+    """Những thứ đang đợi quản lý xử lý quá 4 tiếng."""
+    cu = bay_gio - timedelta(hours=4)
+    dem = [
+        (CongViec.query.filter(CongViec.trang_thai == TrangThai.CHO_DUYET, CongViec.gui_doi_chung_luc < cu,
+                               db.or_(CongViec.ai_cham.is_(None), CongViec.ai_cham == "can_nguoi")).count(),
+         "công việc chờ chấm", "/muc/can-duyet?tab=viec"),
+        (DonTu.query.filter(DonTu.trang_thai == TrangThaiDonTu.CHO_DUYET, DonTu.tao_luc < cu).count(),
+         "đơn từ chờ duyệt", "/muc/can-duyet?tab=don"),
+        (DeXuat.query.filter(DeXuat.trang_thai == TrangThaiDeXuat.CHO_DUYET, DeXuat.tao_luc < cu).count(),
+         "đề xuất, tạm ứng chờ duyệt", "/muc/can-duyet"),
+        (DeXuatNhanViec.query.filter(DeXuatNhanViec.trang_thai == TrangThaiDeXuatNhan.CHO_DUYET,
+                                     DeXuatNhanViec.tao_luc < cu).count(),
+         "đề xuất nhận việc", "/muc/can-duyet"),
+        (GhiNhoAI.query.filter(GhiNhoAI.trang_thai == GhiNhoAI.CHO_DUYET, GhiNhoAI.tao_luc < cu).count(),
+         "điều bot chưa biết hoặc chờ duyệt", "/quan-tri/info-ai/muc/bo-nho"),
+    ]
+    return [(so, ten, link) for so, ten, link in dem if so]
+
+
+def _nhac_sep(bay_gio: datetime, dau_khung: datetime):
+    khoa = f"{dau_khung:%Y-%m-%d %H:%M}"
+    if services.lay_cai_dat("bot_nhac_sep_luc") == khoa or not current_app.config["ZALO_GROUP_QL"]:
+        return
+    cho = viec_cho_sep(bay_gio)
+    if not cho:
+        return
+    if services.lay_cai_dat("bot_nhac_sep_luc") is None:
+        services.dat_cai_dat("bot_nhac_sep_luc", "")
+        db.session.commit()
+    from models import CaiDat
+    giu = CaiDat.query.filter(CaiDat.khoa == "bot_nhac_sep_luc", CaiDat.gia_tri != khoa).update(
+        {"gia_tri": khoa}, synchronize_session=False)
+    db.session.commit()
+    if giu:
+        token = current_app.config["ZALO_BOT_TOKEN_QL"] or current_app.config["ZALO_DEFAULT_BOT_TOKEN"]
+        base = current_app.config["BASE_URL"]
+        _gui(current_app.config["ZALO_GROUP_QL"], "👋 Đang có mấy thứ đợi anh chị xử lý:\n\n"
+             + "\n".join(f"• {so} {ten}" for so, ten, _ in cho) + f"\n\n👉 {base}{cho[0][2]}", token)
+
+
+def doc_thuc():
+    """Gọi mỗi 5 phút (cron) — tự biết lúc nào nên hỏi, mỗi người tối đa 1
+    lần mỗi khung sáng/chiều."""
+    bay_gio = gio_vn_hien_tai()
+    dau_khung = _khung_hien_tai(bay_gio)
+    if dau_khung:
+        _nhac_sep(bay_gio, dau_khung)
+        _hoi_nhan_vien(bay_gio, dau_khung)

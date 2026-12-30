@@ -320,6 +320,11 @@ class NguoiDung(UserMixin, db.Model):
     giai_doan_tu = db.Column(db.Date)
     mang_phu_trach = db.Column(db.String(255))
 
+    # Trò chuyện với bot Zalo
+    ma_lien_ket_zalo = db.Column(db.String(10))   # mã dùng 1 lần để liên kết tài khoản Zalo
+    ma_lien_ket_han = db.Column(db.DateTime)
+    bot_hoi_luc = db.Column(db.DateTime)          # lần gần nhất bot chủ động hỏi thăm tiến độ
+
     bo_phan = db.relationship("BoPhan", back_populates="nhan_vien")
     ho_so = db.relationship("HoSoNhanVien", back_populates="nguoi_dung",
                             foreign_keys="HoSoNhanVien.nguoi_dung_id",
@@ -960,6 +965,57 @@ class LogZalo(db.Model):
     thanh_cong = db.Column(db.Boolean, default=False)
     phan_hoi = db.Column(db.Text)
     tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai, index=True)
+
+
+class LienKetZalo(db.Model):
+    """Tài khoản Zalo nào là của nhân viên nào — tự liên kết bằng mã ở Hồ sơ
+    của tôi. 1 người có thể có nhiều dòng (nhiều máy/nhiều bot)."""
+    __tablename__ = "lien_ket_zalo"
+
+    id = db.Column(db.Integer, primary_key=True)
+    zalo_user_id = db.Column(db.String(120), nullable=False, unique=True)
+    nguoi_dung_id = db.Column(db.Integer, db.ForeignKey("nguoi_dung.id", ondelete="CASCADE"), nullable=False, index=True)
+    tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai)
+
+    nguoi_dung = db.relationship("NguoiDung")
+
+
+class TinNhanZalo(db.Model):
+    """Hội thoại giữa bot và người dùng trên Zalo, để bot nhớ mạch nói
+    chuyện. Tự xoá sau 30 ngày (flask don-dep-log-zalo)."""
+    __tablename__ = "tin_nhan_zalo"
+
+    id = db.Column(db.Integer, primary_key=True)
+    chat_id = db.Column(db.String(120), nullable=False, index=True)
+    message_id = db.Column(db.String(120), unique=True)
+    nguoi_dung_id = db.Column(db.Integer, db.ForeignKey("nguoi_dung.id", ondelete="CASCADE"), index=True)
+    tu_bot = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    noi_dung = db.Column(db.Text, nullable=False)
+    tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai, index=True)
+
+    nguoi_dung = db.relationship("NguoiDung")
+
+
+class GhiNhoAI(db.Model):
+    """Điều bot học được khi dùng: kiến thức công ty, quy tắc chấm điểm, và
+    câu hỏi bot chưa trả lời được (đợi người bổ sung)."""
+    __tablename__ = "ghi_nho_ai"
+    CHO_DUYET, DANG_DUNG = "cho_duyet", "dang_dung"
+    LOAI = {"kien_thuc": "Kiến thức", "cach_cham": "Cách chấm điểm", "cau_hoi": "Câu hỏi chưa biết"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    loai = db.Column(db.String(20), nullable=False)
+    noi_dung = db.Column(db.Text, nullable=False)
+    chi_quan_ly = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    trang_thai = db.Column(db.String(20), nullable=False, default=CHO_DUYET, index=True)
+    nguoi_tao_id = db.Column(db.Integer, db.ForeignKey("nguoi_dung.id", ondelete="SET NULL"))
+    tao_luc = db.Column(db.DateTime, default=gio_vn_hien_tai)
+
+    nguoi_tao = db.relationship("NguoiDung")
+
+    @classmethod
+    def dang_dung(cls, loai: str):
+        return cls.query.filter_by(loai=loai, trang_thai=cls.DANG_DUNG)
 
 
 class BuoiNghi:

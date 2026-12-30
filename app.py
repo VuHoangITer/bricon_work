@@ -1,5 +1,5 @@
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import click
 from flask import (Flask, abort, jsonify, render_template, request, send_from_directory,
@@ -226,17 +226,24 @@ def create_app(config_class=Config):
         """Zalo gọi vào đây mỗi khi có tin nhắn mới ở nơi bot có mặt. Không
         yêu cầu đăng nhập (Zalo gọi, không phải trình duyệt) — xác thực bằng
         secret_token thay vì session."""
+        import hmac
+        import bot_zalo
         import services
 
         bot = db.session.get(BotZalo, bot_id)
         if not bot:
             abort(404)
         secret_nhan = request.headers.get("X-Bot-Api-Secret-Token", "")
-        if bot.webhook_secret and secret_nhan != bot.webhook_secret:
+        # Không có secret thì không biết ai gọi -> từ chối (bấm "Đặt webhook"
+        # ở Thiết lập luôn tự tạo secret).
+        if not bot.webhook_secret or not hmac.compare_digest(secret_nhan.encode(), bot.webhook_secret.encode()):
             abort(403)
 
         du_lieu = request.get_json(silent=True) or {}
-        services.xu_ly_webhook_zalo(bot, du_lieu)
+        if not isinstance(du_lieu.get("message"), dict):
+            du_lieu = du_lieu.get("result") or {}
+        if not bot_zalo.nhan_tin(bot, du_lieu):
+            services.xu_ly_webhook_zalo(bot, du_lieu)
         db.session.commit()
         return jsonify({"ok": True})
 
@@ -292,7 +299,7 @@ def create_app(config_class=Config):
         {"ma": "ai", "nhan": "Trợ lý AI", "icon": bi("bot"), "chi_admin": False,
          "tab": [("admin.info_ai", "Thông tin chung"), ("admin.info_ai_san_pham", "Sản phẩm"),
                  ("admin.info_ai_faq", "Câu hỏi thường gặp"), ("admin.info_ai_quy_trinh", "Quy trình"),
-                 ("admin.info_ai_chuc_vu", "Chức vụ"),
+                 ("admin.info_ai_chuc_vu", "Chức vụ"), ("admin.info_ai_bo_nho", "Bộ nhớ của bot"),
                  ("admin.tro_ly_su_dung", "Thống kê sử dụng")],
          "phu": []},
         {"ma": "he_thong", "nhan": "Hệ thống", "icon": bi("settings"), "chi_admin": True,
@@ -571,6 +578,8 @@ def create_app(config_class=Config):
         log phình to theo thời gian."""
         from models import LogZalo
         dau_hom_nay = datetime.combine(ngay_vn_hien_tai(), datetime.min.time())
+        from models import TinNhanZalo
+        TinNhanZalo.query.filter(TinNhanZalo.tao_luc < dau_hom_nay - timedelta(days=30)).delete()
         so_xoa = LogZalo.query.filter(LogZalo.tao_luc < dau_hom_nay).delete()
         db.session.commit()
         click.echo(f"Đã xoá {so_xoa} log Zalo cũ hơn hôm nay.")
@@ -721,6 +730,7 @@ def create_app(config_class=Config):
         import time
 
         import requests
+        import bot_zalo
         import services
         from models import BotZalo
 
@@ -752,7 +762,8 @@ def create_app(config_class=Config):
                         continue
                     moc_moi = max(moc_moi, uid)
                     try:
-                        services.xu_ly_webhook_zalo(bot, cap_nhat)
+                        if not bot_zalo.nhan_tin(bot, cap_nhat):
+                            services.xu_ly_webhook_zalo(bot, cap_nhat)
                     except Exception as e:  # noqa: BLE001
                         click.echo(f"[{bot.ten}] Lỗi xử lý tin nhắn: {e}")
                 moc_da_xu_ly[bot.id] = moc_moi

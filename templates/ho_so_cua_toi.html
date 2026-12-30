@@ -68,6 +68,21 @@
       </div>
     </div>
 
+    <div class="the" id="bot-zalo">
+      <h3>{{ bi('bot') }} Nhắn tin với bot Zalo</h3>
+      {% if ma_zalo %}
+      <p style="margin:0 0 8px">Nhắn dòng này cho bot trong 15 phút (trong nhóm thì tag bot trước):</p>
+      <p style="margin:0 0 10px;font-size:1.15rem;font-weight:700;user-select:all">liên kết {{ ma_zalo }}</p>
+      {% else %}
+      <p class="goi-y" style="margin:0 0 12px">{% if so_zalo %}Đã liên kết. Bạn nhắn hỏi bot về công việc, chấm công, lương của mình được rồi. Hỏi lương thì nhắn riêng cho bot.
+        {% else %}Liên kết 1 lần để bot biết bạn là ai và trả lời đúng dữ liệu của bạn.{% endif %}</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('auth.lien_ket_zalo') }}" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="nut nut--nho{{ ' nut--phu' if so_zalo or ma_zalo }}" type="submit">{{ 'Lấy mã khác' if so_zalo or ma_zalo else 'Lấy mã liên kết Zalo' }}</button>
+        {% if so_zalo %}<button class="nut nut--phu nut--nho" type="submit" name="bo" value="1">Bỏ liên kết</button>{% endif %}
+      </form>
+    </div>
+
     <form class="the" method="post">
       <h3>{{ bi('user') }} Thông tin cá nhân</h3>
       <div class="o-nhap"><label>Số điện thoại</label>

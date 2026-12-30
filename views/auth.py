@@ -5,7 +5,7 @@ from flask import (Blueprint, flash, redirect, render_template, request,
 from flask_login import current_user, login_required, login_user, logout_user
 
 from extensions import db
-from models import NguoiDung
+from models import NguoiDung, gio_vn_hien_tai
 
 bp = Blueprint("auth", __name__)
 
@@ -145,4 +145,23 @@ def ho_so_cua_toi():
         flash("Đã lưu thông tin cá nhân.", "success")
         return redirect(url_for("auth.ho_so_cua_toi"))
 
-    return render_template("ho_so_cua_toi.html", n=current_user, LoaiHoSo=LoaiHoSo)
+    from models import LienKetZalo
+    con_han = current_user.ma_lien_ket_han and current_user.ma_lien_ket_han > gio_vn_hien_tai()
+    return render_template("ho_so_cua_toi.html", n=current_user, LoaiHoSo=LoaiHoSo,
+                           ma_zalo=current_user.ma_lien_ket_zalo if con_han else None,
+                           so_zalo=LienKetZalo.query.filter_by(nguoi_dung_id=current_user.id).count())
+
+
+@bp.route("/ho-so-cua-toi/zalo", methods=["POST"])
+@login_required
+def lien_ket_zalo():
+    """Lấy mã liên kết Zalo (dùng 1 lần, 15 phút) hoặc bỏ liên kết."""
+    import bot_zalo
+    from models import LienKetZalo
+    if request.form.get("bo") == "1":
+        LienKetZalo.query.filter_by(nguoi_dung_id=current_user.id).delete()
+        db.session.commit()
+        flash("Đã bỏ liên kết Zalo.", "success")
+    else:
+        bot_zalo.tao_ma_lien_ket(current_user)
+    return redirect(url_for("auth.ho_so_cua_toi") + "#bot-zalo")
