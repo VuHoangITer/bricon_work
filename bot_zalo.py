@@ -26,12 +26,15 @@ import services
 from cong_cu_tro_ly import PhamViZalo
 from extensions import db
 from models import (AnhGoiHang, BuoiNghi, ChamCong, CongViec, DeXuat, DeXuatNhanViec, DonTu, GhiNhoAI, LienKetZalo,
-                    NguoiDung, TinNhanZalo, TrangThai, TrangThaiDeXuat, TrangThaiDeXuatNhan, TrangThaiDonTu, VaiTro,
+                    NguoiDung, NguonViec, TinNhanZalo, TrangThai, TrangThaiDeXuat, TrangThaiDeXuatNhan, TrangThaiDonTu, VaiTro,
                     gio_vn_hien_tai)
 
 _DAI_TOI_DA = 1900          # Zalo cho 2000 ký tự/tin
 _PHUT_MA_LIEN_KET = 15
 _GIO_NHO_HOI_THOAI = 12
+_TRUONG_BIET = {"message_id", "date", "message_type", "from", "chat", "text", "photo_url", "caption", "sticker",
+                "sticker_url", "voice_url", "file_url", "file_name", "file_size", "link_url", "title", "description",
+                "thumbnail_url"}
 
 
 def bat_tra_loi() -> bool:
@@ -110,6 +113,9 @@ def nhan_tin(bot, du_lieu: dict) -> bool:
         return False
     la_rieng = (chat.get("chat_type") or "").upper() == "PRIVATE"
     tep_url, tep_ten = _tim_tep(tin)
+    la = {k: sorted(v) if isinstance(v, dict) else type(v).__name__ for k, v in tin.items() if k not in _TRUONG_BIET}
+    if la:  # chỉ ghi TÊN trường, không ghi nội dung: để biết Zalo gửi gì khi người ta bấm trả lời
+        current_app.logger.warning("Tin Zalo có trường chưa biết: %s", la)
     if tep_url and not la_rieng and "@" not in van_ban and bat_tra_loi():
         # Tệp gửi vào nhóm thường không tag bot được: cất lại, lát có người
         # tag "đánh giá" thì có mà đọc. Không trả lời gì.
@@ -260,11 +266,21 @@ def xem_tep(nd, ma_tep=None, **_):
     return {"ten_tep": dong.tep_ten, "ket_qua": "Nội dung tệp ở tin ngay sau.", "_phan": phan}
 
 
-def _ke_tep(chat_id: str, tin_id: int) -> str:
+def _ke_tep(nd, chat_id: str, tin_id: int, la_rieng: bool) -> str:
     ds = _tep_gan_day(chat_id)
+    if not ds and la_rieng:
+        return ("\nTỆP GẦN ĐÂY: không có. Nếu họ nói tới một tệp hay ảnh vừa gửi thì nói là bạn chưa nhận được, nhờ gửi "
+                "lại ngay tại đây.")
     if not ds:
-        return ("\nTỆP GẦN ĐÂY: không có. Nếu họ nói tới một tệp hay ảnh vừa gửi thì nói thẳng là Zalo chưa chuyển tệp đó "
-                "tới bạn; nhờ họ gửi lại, gửi riêng cho bot, hoặc nộp ở trang công việc trên web. Đừng hỏi lan man.")
+        viec = None if nd.ra_lenh else (
+            CongViec.query.filter(CongViec.nguoi_nhan_id == nd.id, CongViec.nguon == NguonViec.BAO_CAO,
+                                  CongViec.trang_thai.in_(TrangThai.CHUA_XONG)).order_by(CongViec.han.desc()).first())
+        return ("\nTỆP GẦN ĐÂY: không có. Nếu họ nhờ xem một tệp hay ảnh đã gửi trong nhóm này, hoặc nhắn trống không như "
+                "\"đánh giá\", \"đánh giá báo cáo\", \"xem giúp\" mà không kèm mã việc hay tên việc cụ thể, thì là họ đang bấm "
+                "trả lời vào một tệp: đừng tra cứu công việc, nói ngắn gọn: trong nhóm, Zalo chỉ chuyển cho bot tin chữ có tag, không chuyển tệp. Rồi chỉ "
+                "cách: bấm vào tên bot, chọn nhắn tin, gửi tệp vào khung chat riêng là được đánh giá ngay, không cần gõ gì"
+                + (f"; muốn tính điểm báo cáo hôm nay thì nộp ở {viec.link}" if viec else "")
+                + ". Đừng bảo họ gửi lại vào nhóm hay hỏi muốn đánh giá phần nào.")
     dong = [f"- mã {t.id}: {t.tep_ten}, {t.nguoi_dung.ho_ten if t.nguoi_dung else 'chưa rõ ai'} gửi lúc "
             f"{t.tao_luc:%H:%M %d/%m}" + (" (kèm ngay tin này)" if t.id == tin_id else "") for t in ds]
     return "\nTỆP GẦN ĐÂY (mới nhất ở đầu):\n" + "\n".join(dong) + "\n" + _CACH_XEM_TEP
@@ -367,7 +383,7 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None, ten_
         pass
     lich_su = _lich_su(chat_id, tin_id)
     nd.chat_id = chat_id
-    ai += _ke_tep(chat_id, tin_id)
+    ai += _ke_tep(nd, chat_id, tin_id, la_rieng)
     nd.hoi_thoai = "\n".join([t["noi_dung"] for t in lich_su] + [dong.noi_dung])
     with current_app.test_request_context(base_url=base):
         kq, loi = dich_vu_ai.tro_ly_tra_loi(nd, dong.noi_dung, lich_su, them=_CACH_NOI_ZALO + ai)
@@ -398,7 +414,8 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None, ten_
 
 _CACH_NOI_ZALO = (
     "BẠN ĐANG TRẢ LỜI QUA TIN NHẮN ZALO. Nhắn như một đồng nghiệp: ngắn, đi thẳng vào ý, chữ thường, không dùng "
-    "ký hiệu định dạng như ** hay #. Tin có thể bắt đầu bằng @tên bot, bỏ qua phần đó. Đọc các tin trước để hiểu "
+    "ký hiệu định dạng như ** hay #. Tin có thể có @tên bot ở đầu, giữa hoặc cuối (VD @Bot Bricon Police): đó là tên của bạn, "
+    "không phải tên việc hay tên người, bỏ qua phần đó. Đọc các tin trước để hiểu "
     "câu nói trống không. Khi nhân viên báo tiến độ thì ghi nhận, hỏi 1 câu cụ thể nếu cần, và nhắc nộp đối chứng "
     "trên web khi xong; chưa nộp thì việc chưa được tính là xong. Khi họ kêu vướng thì hỏi rõ vướng gì rồi đề nghị "
     "chuyển lời cho sếp. Không tự nhận là đã làm thao tác mà bạn không có công cụ để làm.\n")
