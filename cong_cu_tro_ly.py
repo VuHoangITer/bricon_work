@@ -321,7 +321,7 @@ _KHAI_BAO = [
     (tra_cuu_thong_bao, "10 thông báo nội bộ gần nhất người hỏi nhận được.", {}),
     (ghi_nho, "Ghi nhớ lâu dài điều người dùng DẠY về công ty, quy trình, cách làm, hoặc cách chấm điểm công việc. "
      "Chỉ gọi khi họ nói rõ muốn bot nhớ, hoặc đang sửa một điều bot nói sai. Viết lại thành 1 câu đầy đủ, tự hiểu "
-     "được. Không ghi chuyện nhất thời.",
+     "được. Không ghi chuyện nhất thời, không ghi số liệu của một người (đi làm, đi trễ, KPI, lương, việc).",
      {"noi_dung": ("string", "Điều cần nhớ"),
       "loai": ("string", "cach_cham nếu là quy tắc chấm sao công việc, còn lại kien_thuc"),
       "chi_quan_ly": ("boolean", "true nếu nhắc tới tiền, lương, đánh giá về một người, hoặc chuyện chỉ quản lý nên biết")}),
