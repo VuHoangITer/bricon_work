@@ -7,7 +7,8 @@
    kế hoạch kèm đánh giá, và mỗi ngày 1 bảng so sánh khối lượng theo phòng ban.
 2. CUỐI NGÀY — mọi Nhân viên và Quản lý bộ phận, trừ người có việc định kỳ
    (kho), có 1 việc "Báo cáo cuối ngày",
-   nộp file Word như bình thường, bot đọc cả chữ lẫn ảnh rồi chấm.
+   nộp file Word như bình thường, bot đọc cả chữ lẫn ảnh rồi chấm. Người có
+   việc định kỳ thì bot tự tổng hợp từ các việc trong ngày, gửi nhóm Quản lý.
 
 Bật/tắt và đặt giờ ở Thiết lập → AI.
 """
@@ -480,6 +481,56 @@ def tao_bao_cao(bay_gio: datetime) -> int:
     return len(moi)
 
 
+def _tong_hop_mot_nguoi(nv: NguoiDung, cc: ChamCong, ngay: date) -> str:
+    """Chỉ dùng số liệu có thật trong hệ thống, không qua AI."""
+    nhom = {"xong": [], "cho": [], "lam_lai": [], "bo": [], "do": []}
+    for v in _viec_trong_ngay(nv.id, ngay):
+        if v.trang_thai == TrangThai.HOAN_THANH:
+            nhom["xong" if v.gui_doi_chung_luc or v.so_sao_cuoi else "bo"].append(v)
+        elif v.trang_thai == TrangThai.CHO_DUYET:
+            nhom["cho"].append(v)
+        else:
+            nhom["lam_lai" if v.trang_thai == TrangThai.LAM_LAI else "do"].append(v)
+    tong = sum(map(len, nhom.values()))
+    dau = f"👤 {nv.ho_ten}" + (f", {nv.chuc_vu.ten}" if nv.chuc_vu else "")
+    dau += f"\nChấm công: vào {cc.gio_vao:%H:%M}" + (f", ra {cc.gio_ra:%H:%M}" if cc.gio_ra else ", chưa chấm ra")
+    if not tong:
+        return dau + "\nHôm nay không có công việc nào."
+    sao = [v.so_sao_cuoi for v in nhom["xong"] if v.so_sao_cuoi]
+    dau += f"\nĐã nộp {len(nhom['xong']) + len(nhom['cho'])}/{tong} việc"
+    dau += f", trung bình {_so(sum(sao) / len(sao))} sao" if sao else ""
+    khuc = [dau]
+    for khoa, ten in (("xong", "✅ Đã chấm"), ("cho", "🕐 Đã nộp, chờ chấm"), ("lam_lai", "🔁 Phải làm lại"),
+                      ("do", "⏳ Chưa nộp"), ("bo", "❌ Hết hạn không nộp")):
+        if not nhom[khoa]:
+            continue
+        dong = [f"{ten} ({len(nhom[khoa])})"]
+        for v in nhom[khoa]:
+            dong.append(f"• [{v.ma}] {v.tieu_de[:90]}" + (f": {v.so_sao_cuoi} sao" if khoa == "xong" else ""))
+            dg = v.danh_gia[-1] if v.danh_gia else None
+            if dg and dg.ghi_chu and (khoa == "lam_lai" or (khoa == "xong" and (v.so_sao_cuoi or 0) <= 2)):
+                dong.append(f"   {_cau(dg.ghi_chu, 160)}")
+        khuc.append("\n".join(dong))
+    return "\n\n".join(khuc)
+
+
+def tong_hop_bao_cao(bay_gio: datetime) -> bool:
+    """Đúng giờ hạn báo cáo (17:30): bot làm báo cáo thay cho người có việc
+    định kỳ (kho), gửi nhóm Quản lý. Mỗi ngày 1 lần."""
+    hn, han = bay_gio.date(), datetime.combine(bay_gio.date(), gio_bao_cao()[1])
+    if (not bat_bao_cao() or not han <= bay_gio < han + timedelta(hours=3) or services.la_ngay_nghi(hn)
+            or not current_app.config["ZALO_GROUP_QL"] or services.lay_cai_dat("tong_hop_bao_cao_ngay") == hn.isoformat()):
+        return False
+    ds = [(n, cc) for n, cc in db.session.query(NguoiDung, ChamCong).join(ChamCong, ChamCong.nguoi_dung_id == NguoiDung.id)
+          .filter(ChamCong.ngay == hn, ChamCong.gio_vao.isnot(None), NguoiDung.dang_hoat_dong.is_(True),
+                  NguoiDung.vai_tro.in_(_PHAI_BAO)).order_by(NguoiDung.ho_ten) if co_viec_dinh_ky(n)]
+    if not ds or not _giu_luot("tong_hop_bao_cao_ngay", hn.isoformat()):
+        return False
+    for nv, cc in ds:  # mỗi người 1 tin, tin dài quá bị cắt
+        _gui_ql(f"📋 BÁO CÁO CUỐI NGÀY {hn:%d/%m} (bot tổng hợp)\n\n" + _tong_hop_mot_nguoi(nv, cc, hn))
+    return True
+
+
 HUONG_DAN_CHAM_BAO_CAO = (
     "\n\nĐÂY LÀ BÁO CÁO CUỐI NGÀY, thường là file Word có chữ, bảng và ảnh chen giữa. Cách chấm:\n"
     "- Ngày ghi TRONG báo cáo phải đúng ngày_bao_cao. Sai ngày thì nói rõ; nếu là báo cáo của ngày khác nộp lại thì 1 sao. "
@@ -514,3 +565,4 @@ def chay(bay_gio: datetime | None = None):
     hoi_dau_ngay(bay_gio)
     tao_bao_cao(bay_gio)
     so_sanh_khoi_luong(bay_gio)
+    tong_hop_bao_cao(bay_gio)
