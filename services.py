@@ -3234,6 +3234,47 @@ def tao_viec_dinh_ky(ngay: date | None = None, gui_zalo_bao: bool = True) -> dic
     return kq
 
 
+def tat_viec_hang_ngay(giu: list[str], lam: bool = False) -> dict:
+    """Tắt mẫu việc hằng ngày của các chức vụ có tên KHÔNG chứa từ nào trong
+    `giu`, huỷ việc đã sinh ra từ các mẫu đó mà nhân viên chưa nộp. Việc đã
+    nộp hoặc đã chấm giữ nguyên để không mất KPI. lam=False: chỉ đếm."""
+    from dich_vu_ai import _chuan_hoa_khong_dau
+    from models import NguonViec, TrangThai, ViecDinhKy
+
+    def chuan(s):
+        return f" {' '.join(_chuan_hoa_khong_dau(s).split())} "
+    can = [chuan(x) for x in giu]
+    nhom = {True: {}, False: {}}
+    tat = []
+    for m in ViecDinhKy.query.filter_by(dang_dung=True).all():
+        duoc_giu = any(c in chuan(m.chuc_vu.ten) for c in can)
+        nhom[duoc_giu][m.chuc_vu.ten] = nhom[duoc_giu].get(m.chuc_vu.ten, 0) + 1
+        if not duoc_giu:
+            tat.append(m)
+    # Tính cả mẫu đã tắt tay từ trước mà việc còn treo
+    ngoai = [m.id for m in ViecDinhKy.query.all() if not any(c in chuan(m.chuc_vu.ten) for c in can)]
+    viec = CongViec.query.filter(
+        CongViec.viec_dinh_ky_id.in_(ngoai), CongViec.nguon == NguonViec.HANG_NGAY,
+        CongViec.trang_thai.in_((TrangThai.XEP_HANG, TrangThai.MOI, TrangThai.DANG_LAM, TrangThai.LAM_LAI))).all()
+    kq = {"giu": sorted(nhom[True].items()), "tat": sorted(nhom[False].items()), "huy": len(viec),
+          "so_nguoi": len({v.nguoi_nhan_id for v in viec})}
+    if not lam:
+        return kq
+    da_giao = {v.nguoi_nhan_id: v.nguoi_nhan for v in viec if v.trang_thai != TrangThai.XEP_HANG}
+    for m in tat:
+        m.dang_dung = False
+    for v in viec:
+        v.trang_thai = TrangThai.HUY
+    db.session.commit()
+    for nv in da_giao.values():
+        gui_cho_nhan_vien(nv, "📋 Công ty tạm dừng giao việc hằng ngày cho vị trí của bạn. Các việc hằng ngày chưa nộp "
+                              "đã được huỷ, bạn không cần làm nữa. Việc sếp giao riêng vẫn làm bình thường nhé.")
+    db.session.commit()
+    from tu_dong_viec import _giao_cho_nhieu
+    _giao_cho_nhieu(list({v.nguoi_nhan_id for v in viec}))  # đang kẹt sau việc hằng ngày thì giao việc kế
+    return kq
+
+
 MAU_VIEC_KHO = [
     # (tiêu đề, mô tả, các thứ 0=T2..5=T7, giờ hạn)
     ("Kiểm tra kho, vệ sinh sàn và đổ rác", "Khung giờ 08:00 – 08:30. Chụp ảnh kho sau khi vệ sinh làm đối chứng.",

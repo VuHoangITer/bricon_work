@@ -232,8 +232,10 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None, ten_
                       json={"chat_id": chat_id, "action": "typing"}, timeout=3)
     except Exception:  # noqa: BLE001 — chỉ là hiệu ứng "đang gõ"
         pass
+    lich_su = _lich_su(chat_id, tin_id)
+    nd.hoi_thoai = "\n".join([t["noi_dung"] for t in lich_su] + [dong.noi_dung])
     with current_app.test_request_context(base_url=base):
-        kq, loi = dich_vu_ai.tro_ly_tra_loi(nd, dong.noi_dung, _lich_su(chat_id, tin_id), them=_CACH_NOI_ZALO + ai)
+        kq, loi = dich_vu_ai.tro_ly_tra_loi(nd, dong.noi_dung, lich_su, them=_CACH_NOI_ZALO + ai)
     db.session.commit()
     if loi:
         current_app.logger.warning("Bot Zalo trả lời lỗi: %s", loi)
@@ -241,6 +243,10 @@ def tra_loi(token: str, tin_id: int, la_rieng: bool, am: str | None = None, ten_
             return _gui(chat_id, "\n".join(nd.da_lam), token)
         return _gui(chat_id, "Mình đang bị nghẽn, bạn nhắn lại sau ít phút nhé.", token)
     van_ban = re.sub(r"\*\*|__|`", "", kq["tra_loi"]).strip()
+    # Lệnh đụng tới việc nào thì tin trả lời phải có mã việc đó
+    thieu = [m for m in dict.fromkeys(re.findall(r"\[(V\d+)\]", " ".join(nd.da_lam))) if m not in van_ban]
+    if thieu:
+        van_ban += "\nMã việc: " + ", ".join(thieu)
     if kq.get("duong_dan") and str(kq["duong_dan"]).startswith("/"):
         van_ban += f"\n\n👉 {base}{kq['duong_dan']}"
     anh, tep = [], []

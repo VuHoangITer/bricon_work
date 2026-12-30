@@ -9,6 +9,7 @@ mọi lần sửa đều ghi vào ghi chú chấm công ai ra lệnh và trướ
 
 Không có ở đây (cố ý): xoá vĩnh viễn dữ liệu, đổi tài khoản và phân quyền.
 """
+import re
 from datetime import datetime, timedelta
 from functools import wraps
 
@@ -16,7 +17,7 @@ from flask import current_app
 
 import services
 from extensions import db
-from models import (BienBanPhat, BuoiNghi, ChamCong, CongViec, DanhGia, DeXuat, DonTu, DoUuTien, LoiViPham, NguoiDung, ThongBao,
+from models import (BienBanPhat, BuoiNghi, ChamCong, CongViec, DanhGia, DeXuat, DonTu, DoUuTien, LoiViPham, NguoiDung, NguonViec, ThongBao,
                     TrangThai, TrangThaiBienBan, TrangThaiDeXuat, TrangThaiDonTu, VaiTro, XinNghi,
                     gio_vn_hien_tai, ngay_vn_hien_tai)
 
@@ -75,9 +76,67 @@ def _tim_nhieu(ds_ten) -> tuple[list[NguoiDung], dict | None]:
     return kq, None if kq else {"loi": "Thiếu tên nhân viên."}
 
 
-def _tim_viec(ma) -> tuple[CongViec | None, dict | None]:
-    v = CongViec.query.filter(CongViec.ma == str(ma or "").strip(" []").upper()).first()
-    return v, None if v else {"loi": f"Không có việc mã '{ma}'. Tra cứu công việc để lấy đúng mã."}
+_CHUA_KET_THUC = (TrangThai.XEP_HANG, TrangThai.MOI, TrangThai.DANG_LAM, TrangThai.LAM_LAI, TrangThai.CHO_DUYET)
+
+
+def _mo_ta_viec(v: CongViec) -> str:
+    return (f"[{v.ma}] {v.tieu_de} — {v.nguoi_nhan.ho_ten}, {v.ten_trang_thai.lower()}"
+            + (f", hạn {v.han:%H:%M %d/%m}" if v.han else ""))
+
+
+def _viec_theo_so(nd, ma) -> CongViec | None:
+    """Mã việc (V2349) và số trong link web (/viec/1349) là 2 số KHÁC nhau của
+    cùng 1 việc. Sếp hay chép số trong link nên phải xem số đó từ đâu ra."""
+    khop = re.search(r"\d+", str(ma))
+    if not khop:
+        return None
+    so, tin = khop[0], getattr(nd, "hoi_thoai", "")
+    theo_ma = CongViec.query.filter(CongViec.ma == f"V{so}").first()
+    theo_id = db.session.get(CongViec, int(so)) if len(so) < 10 else None
+    if re.search(rf"/viec/{so}\b", str(ma)):
+        return theo_id
+    if re.search(rf"\bv{so}\b", tin, re.I):
+        return theo_ma
+    if re.search(rf"/viec/{so}\b", tin):
+        return theo_id
+    return theo_ma or theo_id
+
+
+def _tim_viec(nd, ma=None, ten=None, tu_khoa=None, moi_nhat=None, trang_thai=_CHUA_KET_THUC
+              ) -> tuple[CongViec | None, dict | None]:
+    """Tìm đúng 1 việc: theo mã, hoặc theo tên người + tên việc. Không chắc
+    thì trả danh sách để hỏi, không đoán."""
+    nv = None
+    if ten:
+        nv, sai = _tim_nguoi(ten)
+        if sai:
+            return None, sai
+    if ma:
+        v = _viec_theo_so(nd, ma)
+        if v and (not nv or v.nguoi_nhan_id == nv.id):
+            return v, None
+        if v:
+            return None, {"loi": f"Mã '{ma}' là việc của {v.nguoi_nhan.ho_ten}, không phải {nv.ho_ten}. Chưa làm gì. "
+                                 "Gọi lại không kèm mã để tìm theo tên.", "viec_theo_ma": _mo_ta_viec(v)}
+        return None, {"loi": f"Không có việc mã '{ma}'. Gọi lại theo tên nhân viên, tên việc."}
+    if not nv and not tu_khoa:
+        return None, {"loi": "Chưa rõ việc nào: cần mã, hoặc tên nhân viên, hoặc tên việc."}
+    q = CongViec.query.filter(CongViec.trang_thai.in_(trang_thai))
+    if nv:
+        q = q.filter(CongViec.nguoi_nhan_id == nv.id)
+    ds = q.order_by(CongViec.id.desc()).limit(300).all()
+    if tu_khoa:
+        k = _khong_dau(tu_khoa)
+        ds = [v for v in ds if k in _khong_dau(v.tieu_de)] or [
+            v for v in ds if set(k.split()) <= set(_khong_dau(v.tieu_de).split())]
+    if moi_nhat:  # "việc vừa giao" là việc sếp giao, không phải việc hằng ngày tự tạo
+        ds = [v for v in ds if v.nguon != NguonViec.HANG_NGAY][:1] or ds[:1]
+    if len(ds) == 1:
+        return ds[0], None
+    if not ds:
+        return None, {"loi": "Không thấy việc nào khớp."}
+    return None, {"loi": "Có nhiều việc khớp. Đọc lại hội thoại, rõ là việc nào thì gọi lại kèm mã, chưa rõ thì hỏi "
+                         "sếp và liệt kê kèm mã.", "ung_vien": [_mo_ta_viec(v) for v in ds[:12]]}
 
 
 def _doc_gio(s) -> datetime | None:
@@ -90,8 +149,12 @@ def _doc_gio(s) -> datetime | None:
     return None
 
 
-def _doc_han(s) -> tuple[datetime | None, dict | None]:
-    han = _doc_gio(s)
+def _doc_han(s, sau_phut=None) -> tuple[datetime | None, dict | None]:
+    phut = _so(sau_phut) if sau_phut is not None else None
+    if phut:   # "30p nữa": tự cộng, không để AI tính giờ
+        han = (gio_vn_hien_tai() + timedelta(minutes=phut)).replace(second=0, microsecond=0)
+    else:
+        han = _doc_gio(s)
     if not han:
         return None, {"loi": "Hạn phải ở dạng YYYY-MM-DD HH:MM."}
     if han <= gio_vn_hien_tai():
@@ -175,7 +238,7 @@ def huy_bien_ban(nd, so_bien_ban=None, ly_do=None, **_):
 
 # ------------------------------------------------------------ công việc
 @_lenh
-def giao_viec(nd, ten_nhan_vien=None, tieu_de=None, mo_ta=None, han=None, gap=None, **_):
+def giao_viec(nd, ten_nhan_vien=None, tieu_de=None, mo_ta=None, han=None, sau_phut=None, gap=None, **_):
     import tu_dong_viec
     ds, sai = _tim_nhieu(ten_nhan_vien)
     if sai:
@@ -184,8 +247,8 @@ def giao_viec(nd, ten_nhan_vien=None, tieu_de=None, mo_ta=None, han=None, gap=No
     if not tieu_de:
         return {"loi": "Thiếu tên công việc."}
     gio_han = None
-    if han:
-        gio_han, sai = _doc_han(han)
+    if han or sau_phut:
+        gio_han, sai = _doc_han(han, sau_phut)
         if sai:
             return sai
     uu_tien, tao, cu = DoUuTien.CAO if gap else DoUuTien.THUONG, [], []
@@ -220,9 +283,9 @@ def giao_viec(nd, ten_nhan_vien=None, tieu_de=None, mo_ta=None, han=None, gap=No
 
 
 @_lenh
-def huy_viec(nd, ma=None, **_):
+def huy_viec(nd, ma=None, ten_nhan_vien=None, tu_khoa=None, moi_nhat=None, **_):
     import tu_dong_viec
-    v, sai = _tim_viec(ma)
+    v, sai = _tim_viec(nd, ma, ten_nhan_vien, tu_khoa, moi_nhat)
     if sai:
         return sai
     if v.trang_thai == TrangThai.HUY:
@@ -240,13 +303,57 @@ def huy_viec(nd, ma=None, **_):
 
 
 @_lenh
-def doi_han(nd, ma=None, han=None, **_):
-    v, sai = _tim_viec(ma)
+def mo_lai_viec(nd, ma=None, ten_nhan_vien=None, tu_khoa=None, han=None, sau_phut=None, ly_do=None, **_):
+    """Lấy lại việc lỡ huỷ, hoặc mở lại việc đã đóng để nhân viên làm tiếp."""
+    import tu_dong_viec
+    v, sai = _tim_viec(nd, ma, ten_nhan_vien, tu_khoa, trang_thai=(TrangThai.HUY, TrangThai.HOAN_THANH))
+    if sai:
+        return sai
+    if v.trang_thai not in (TrangThai.HUY, TrangThai.HOAN_THANH):
+        return {"ket_qua": f"Việc này đang mở sẵn: {_mo_ta_viec(v)}."}
+    if han or sau_phut:
+        moi, sai = _doc_han(han, sau_phut)
+        if sai:
+            return sai
+        v.han, v.da_nhac_sap_qua_han = moi, False
+    ly_do = str(ly_do or "").strip()
+    if v.trang_thai == TrangThai.HOAN_THANH:
+        dg = DanhGia(cong_viec_id=v.id, nguoi_danh_gia_id=nd.id, lan_gui=v.lan_gui, ket_qua="lam_lai",
+                     ghi_chu=ly_do or f"{nd.ten_ra_lenh} mở lại việc này.")
+        db.session.add(dg)
+        v.trang_thai, v.lan_gui = TrangThai.LAM_LAI, v.lan_gui + 1
+        v.so_sao_cuoi = v.hoan_thanh_luc = v.gui_doi_chung_luc = None
+        db.session.commit()
+        services.bao_lam_lai(v, dg)
+        return {"da_lam": f"Đã mở lại việc {_mo_ta_viec(v)}."}
+    if v.han and v.han <= gio_vn_hien_tai():
+        return {"loi": f"Việc này đã qua hạn {v.han:%H:%M %d/%m}, hỏi sếp hạn mới rồi gọi lại."}
+    if v.gui_doi_chung_luc:
+        v.trang_thai = TrangThai.CHO_DUYET
+    elif v.lan_gui > 1:
+        v.trang_thai = TrangThai.LAM_LAI
+    else:
+        v.trang_thai = TrangThai.MOI if v.giao_luc else tu_dong_viec.trang_thai_khi_giao(v.do_uu_tien)
+    db.session.commit()
+    kq = {"da_lam": f"Đã lấy lại việc {_mo_ta_viec(v)}.", "duong_dan": f"/viec/{v.id}"}
+    if v.trang_thai == TrangThai.XEP_HANG:
+        tu_dong_viec.giao_viec_ke_tiep_nen(v.nguoi_nhan_id)
+    else:
+        services.gui_cho_nhan_vien(v.nguoi_nhan, f"↩️ Công việc [{v.ma}] {v.tieu_de} vừa huỷ nhầm, đã được mở lại. "
+                                   + ("Bài bạn nộp vẫn còn, đang chờ chấm." if v.trang_thai == TrangThai.CHO_DUYET else
+                                      "Bạn làm tiếp giúp nhé." + (f" Hạn {v.han:%H:%M %d/%m}." if v.han else ""))
+                                   + f"\n{v.link}", v)
+    return kq
+
+
+@_lenh
+def doi_han(nd, ma=None, han=None, sau_phut=None, ten_nhan_vien=None, tu_khoa=None, moi_nhat=None, **_):
+    v, sai = _tim_viec(nd, ma, ten_nhan_vien, tu_khoa, moi_nhat)
     if sai:
         return sai
     if v.trang_thai in (TrangThai.HUY, TrangThai.HOAN_THANH):
         return {"loi": f"Việc này đang ở trạng thái {v.ten_trang_thai}, không dời hạn được."}
-    moi, sai = _doc_han(han)
+    moi, sai = _doc_han(han, sau_phut)
     if sai:
         return sai
     cu, v.han, v.da_nhac_sap_qua_han = v.han, moi, False
@@ -259,8 +366,10 @@ def doi_han(nd, ma=None, han=None, **_):
 
 
 @_lenh
-def cham_viec(nd, ma=None, ket_qua=None, so_sao=None, nhan_xet=None, **_):
-    v, sai = _tim_viec(ma)
+def cham_viec(nd, ma=None, ket_qua=None, so_sao=None, nhan_xet=None, ten_nhan_vien=None, tu_khoa=None, **_):
+    v, sai = _tim_viec(nd, ma, ten_nhan_vien, tu_khoa, trang_thai=(TrangThai.CHO_DUYET,))
+    if sai and not ma and sai["loi"].startswith("Không thấy"):  # không có bài chờ -> sửa sao việc đã chấm
+        v, sai = _tim_viec(nd, ma, ten_nhan_vien, tu_khoa, trang_thai=(TrangThai.HOAN_THANH,))
     if sai:
         return sai
     nhan_xet, sao = str(nhan_xet or "").strip(), _so(so_sao) if so_sao is not None else None
@@ -299,11 +408,11 @@ def cham_viec(nd, ma=None, ket_qua=None, so_sao=None, nhan_xet=None, **_):
 
 
 @_lenh
-def nhac_viec(nd, ten_nhan_vien=None, ma=None, loi_nhan=None, **_):
+def nhac_viec(nd, ten_nhan_vien=None, ma=None, loi_nhan=None, tu_khoa=None, **_):
     """Mỗi lần gọi nhắc đúng 1 việc, để nhân viên không bị dồn."""
     from bot_zalo import _gui
-    if ma:
-        v, sai = _tim_viec(ma)
+    if ma or tu_khoa:
+        v, sai = _tim_viec(nd, ma, ten_nhan_vien, tu_khoa)
         if not sai and v.trang_thai not in TrangThai.CHUA_XONG:
             sai = {"loi": f"Việc này đang ở trạng thái {v.ten_trang_thai}, không cần nhắc."}
     else:
@@ -552,7 +661,12 @@ def gui_thong_bao(nd, noi_dung=None, ten_nhan_vien=None, tat_ca=None, **_):
 
 _MOT_TEN = {"ten_nhan_vien": ("string", "Tên nhân viên")}
 _NHIEU_TEN = {"ten_nhan_vien": ("string", "Tên nhân viên, nhiều người thì cách nhau bằng dấu phẩy")}
-_MA = {"ma": ("string", "Mã việc, VD V1234. Chưa biết thì tra_cuu_cong_viec trước")}
+_MA = {"ma": ("string", "Mã việc VD V2349, chép đúng số sếp gửi hoặc số trong ngoặc vuông ở tin trước. Không biết thì "
+              "bỏ trống, đừng hỏi sếp mã"),
+       "ten_nhan_vien": ("string", "Tên người làm việc đó, LUÔN điền khi hội thoại có nhắc để tránh nhầm việc"),
+       "tu_khoa": ("string", "Tên việc hoặc vài chữ trong tên việc")}
+_VUA_GIAO = {"moi_nhat": ("boolean", "true khi sếp nói việc vừa giao/mới giao")}
+_SAU_PHUT = {"sau_phut": ("integer", "Khi sếp nói khoảng thời gian: '30p nữa' = 30, '2 tiếng nữa' = 120. Đừng tự tính giờ")}
 _DUYET = {"dong_y": ("boolean", "true = duyệt, false = từ chối"),
           "id": ("integer", "id lấy từ kết quả lần gọi trước, bỏ trống nếu chưa biết"),
           "ten_nhan_vien": ("string", "Tên người gửi"), "y_kien": ("string", "Ý kiến của sếp nếu có")}
@@ -567,15 +681,21 @@ _KHAI_BAO = [
      {"so_bien_ban": ("string", "VD BB2612-0007"), "ly_do": ("string", "Lý do")}),
     (giao_viec, "GIAO việc mới cho một hoặc nhiều nhân viên.",
      {**_NHIEU_TEN, "tieu_de": ("string", "Tên việc, ngắn gọn"), "mo_ta": ("string", "Yêu cầu chi tiết theo lời sếp"),
-      "han": ("string", "YYYY-MM-DD HH:MM; sếp chỉ nói ngày thì lấy 17:00; không nói thì bỏ trống"),
+      "han": ("string", "YYYY-MM-DD HH:MM; sếp chỉ nói ngày thì lấy 17:00; không nói thì bỏ trống, đừng tự đặt"),
+      **_SAU_PHUT,
       "gap": ("boolean", "true nếu sếp nói gấp/làm ngay")}),
-    (huy_viec, "HUỶ một công việc.", _MA),
-    (doi_han, "ĐỔI hạn một công việc.", {**_MA, "han": ("string", "Hạn mới, YYYY-MM-DD HH:MM")}),
+    (huy_viec, "HUỶ một công việc. Sếp nói 'huỷ việc vừa giao cho X' thì gọi luôn với ten_nhan_vien và moi_nhat.",
+     {**_MA, **_VUA_GIAO}),
+    (mo_lai_viec, "LẤY LẠI việc lỡ huỷ, hoặc MỞ LẠI việc đã đóng để nhân viên làm tiếp.",
+     {**_MA, "han": ("string", "Hạn mới nếu sếp nói, YYYY-MM-DD HH:MM"), **_SAU_PHUT,
+      "ly_do": ("string", "Lý do nếu sếp nói")}),
+    (doi_han, "ĐỔI hạn một công việc.", {**_MA, **_VUA_GIAO, **_SAU_PHUT, "han": ("string", "Hạn mới, YYYY-MM-DD HH:MM")}),
     (cham_viec, "CHẤM bài đã nộp, trả lại làm lại, hoặc sửa số sao việc đã chấm.",
      {**_MA, "ket_qua": ("string", "dat hoặc lam_lai"), "so_sao": ("integer", "1–5 khi đạt"),
       "nhan_xet": ("string", "Nhận xét hoặc lý do của sếp")}),
     (nhac_viec, "NHẮC nhân viên về 1 việc đang làm dở qua Zalo. Mỗi lần gọi là 1 việc.",
      {**_MOT_TEN, "ma": ("string", "Mã việc; bỏ trống = việc gần hạn nhất của người đó"),
+      "tu_khoa": ("string", "Tên việc nếu sếp nói rõ việc nào"),
       "loi_nhan": ("string", "Lời nhắn của sếp nếu có")}),
     (duyet_don_tu, "DUYỆT hoặc từ chối đơn từ (nghỉ, đi trễ, bổ sung công, công tác, tăng ca, đổi ca).", _DUYET),
     (duyet_de_xuat, "DUYỆT hoặc từ chối đề xuất và tạm ứng.", _DUYET),
@@ -607,6 +727,12 @@ HUONG_DAN_LENH = (
     "- Chỉ hỏi lại khi thiếu thông tin bắt buộc mà tra cứu cũng không ra, và chỉ hỏi 1 câu ngắn. Không tự bịa lỗi, "
     "số tiền, tên người, hạn. Lệnh lập biên bản mà chưa nói lỗi thì tra chấm công, công việc gần đây của người đó: "
     "có vi phạm thì nêu ra và hỏi sếp lập theo lỗi nào, không có thì hỏi phạt lỗi gì, mức bao nhiêu.\n"
+    "- Hạn không bắt buộc: sếp không nói hạn thì giao luôn, đừng hỏi hạn. Đừng hỏi sếp mã việc: tự tìm theo tên người, "
+    "tên việc, 'vừa giao'. Có từ 2 việc khớp mới hỏi, và liệt kê kèm mã.\n"
+    "- Vừa giao xong mà sếp nhắn tiếp thời gian ('30p nữa', '4h chiều nay', 'mai xong') là đặt hạn cho việc đó: gọi "
+    "doi_han với mã việc vừa giao, không giao lại, không nhắc.\n"
+    "- Nhắc tới việc nào luôn ghi mã trong ngoặc vuông, VD [V2349]. Số cuối link /viec/... KHÔNG phải mã việc.\n"
+    "- Nhân viên nộp bài là hệ thống tự chấm và báo sếp, sếp dặn 'làm xong thì chấm luôn' thì chỉ cần nói vậy.\n"
     "- Tin trước là câu bạn hỏi lại thì tin này là câu trả lời: ghép vào và làm luôn.\n"
     "- Một tin có nhiều lệnh thì làm hết. Làm xong báo ngắn đã làm gì theo đúng trường da_lam. Công cụ trả về loi thì "
     "nói thật là chưa làm được và vì sao, tuyệt đối không nói đã xong.\n"

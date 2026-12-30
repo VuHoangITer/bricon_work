@@ -90,7 +90,7 @@ def ghi_nhan_su_dung_tro_ly(nd: NguoiDung, so_token: int = 0):
 # ---------------------------------------------------------------------------
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 _OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
-MODEL_MAC_DINH = "gpt-6.2-sol"  # cùng tầm giá/năng lực với Claude Sonnet 5.6
+MODEL_MAC_DINH = "gpt-6-luna"  # làm đúng ngang gpt-6.2-sol ở việc của app này, rẻ hơn ~20 lần
 
 
 MODEL_CHEP_LOI = "gpt-4o-mini-transcribe"
@@ -867,7 +867,8 @@ def _boi_canh_tro_ly(nd: NguoiDung, van_ban_gan_day: str = "") -> str:
 
     hom_nay = ngay_vn_hien_tai()
     ngay_mai = hom_nay + timedelta(days=1)
-    dong = [f"Hôm nay là {hom_nay:%d/%m/%Y}. Người đang hỏi: {nd.ho_ten} ({nd.ten_vai_tro})."]
+    thu = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")[hom_nay.weekday()]
+    dong = [f"Bây giờ là {gio_vn_hien_tai():%H:%M} {thu}. Hôm nay là {hom_nay:%d/%m/%Y}. Người đang hỏi: {nd.ho_ten} ({nd.ten_vai_tro})."]
 
     thong_tin_chung = lay_cai_dat("thong_tin_chung_cong_ty")
     if thong_tin_chung:

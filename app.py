@@ -630,6 +630,21 @@ def create_app(config_class=Config):
             click.echo(f"{kq['ngay']:%d/%m/%Y}: đã tạo {kq['so_viec']} việc cho {kq['so_nguoi']} nhân viên"
                        f" (bỏ qua {kq['qua_gio']} việc đã quá giờ hạn).")
 
+    @app.cli.command("tat-viec-hang-ngay")
+    @click.option("--giu", default="kho", help="Chức vụ có chữ này trong tên thì giữ, cách nhau bằng dấu phẩy.")
+    @click.option("--lam", is_flag=True, help="Làm thật; không có thì chỉ xem trước.")
+    def tat_viec_hang_ngay(giu, lam):
+        """Tắt việc hằng ngày của mọi chức vụ trừ chức vụ được giữ, và huỷ
+        các việc hằng ngày đã tạo mà chưa nộp. Chỉ tắt, không xoá mẫu."""
+        import services
+        kq = services.tat_viec_hang_ngay([x for x in giu.split(",") if x.strip()], lam)
+        for ten, so in kq["giu"]:
+            click.echo(f"GIỮ   {ten}: {so} mẫu việc")
+        for ten, so in kq["tat"]:
+            click.echo(f"TẮT   {ten}: {so} mẫu việc")
+        click.echo(f"Việc đã tạo mà chưa nộp sẽ huỷ: {kq['huy']} việc của {kq['so_nguoi']} người.")
+        click.echo("ĐÃ LÀM XONG." if lam else "Mới xem trước, chưa đổi gì. Đúng rồi thì chạy lại kèm --lam")
+
     @app.cli.command("nhac-viec-hom-nay")
     def nhac_viec_hom_nay():
         """Chạy bằng cron lúc 08:00: gửi link xem việc hôm nay cho từng
