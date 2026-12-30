@@ -46,10 +46,13 @@ def doc_gio(s) -> gio | None:
 
 
 def gio_bao_cao() -> tuple[gio, gio]:
-    """(giờ bot giao, giờ hạn nộp)."""
-    giao = doc_gio(services.lay_cai_dat("bao_cao_gio_giao", "16:30")) or gio(16, 30)
-    han = doc_gio(services.lay_cai_dat("bao_cao_gio_han", "18:00")) or gio(18, 0)
-    return (giao, han) if giao < han else (gio(16, 30), gio(18, 0))
+    """(giờ bot giao, giờ hạn nộp). Mặc định: hạn đúng giờ tan làm, giao
+    trước đó 1 tiếng."""
+    ra = gio(*current_app.config["GIO_RA"])
+    truoc = (datetime.combine(date.today(), ra) - timedelta(hours=1)).time()
+    giao = doc_gio(services.lay_cai_dat("bao_cao_gio_giao")) or truoc
+    han = doc_gio(services.lay_cai_dat("bao_cao_gio_han")) or ra
+    return (giao, han) if giao < han else (truoc, ra)
 
 
 # ------------------------------------------------------------ nạp kế hoạch
